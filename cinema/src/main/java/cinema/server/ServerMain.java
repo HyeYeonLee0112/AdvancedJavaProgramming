@@ -98,10 +98,7 @@ public final class ServerMain {
         String displayName = input.readUTF();
 
         SignUpRequest request = new SignUpRequest(email, password, displayName);
-        var result = authService.signUp
-        		
-        		
-        		(request);
+        var result = authService.signUp(request);
 
         // 성공 여부를 먼저 쓴 뒤, 회원 번호 또는 오류 코드를 쓴다.
         output.writeBoolean(result.success());
