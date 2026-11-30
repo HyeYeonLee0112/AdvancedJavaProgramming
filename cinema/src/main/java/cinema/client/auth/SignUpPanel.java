@@ -144,6 +144,8 @@ public final class SignUpPanel extends JPanel {
         // 응답이 끊겼다면 가입이 이미 처리됐을 수도 있어 로그인으로 확인을 안내합니다.
         message.setText(switch (result.errorCode()) {
             case EMAIL_ALREADY_EXISTS -> "이미 가입된 이메일이에요.";
+            case INVALID_INPUT -> "이메일 형식, 비밀번호 길이(12~128자), 표시 이름(1~50자)을 확인해 주세요.";
+            case SERVER_ERROR -> "서버에서 회원가입 요청을 처리하지 못했어요.";
             case NETWORK_ERROR -> "서버에 연결할 수 없어요. 로그인으로 가입 여부를 확인해 주세요.";
             case REQUEST_TIMEOUT -> "서버 응답이 늦어지고 있어요. 로그인으로 가입 여부를 확인해 주세요.";
             case null, default -> "회원가입 요청을 처리할 수 없어요.";

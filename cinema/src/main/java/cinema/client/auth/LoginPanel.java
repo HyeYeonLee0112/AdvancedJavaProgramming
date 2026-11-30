@@ -142,6 +142,8 @@ public final class LoginPanel extends JPanel {
 
         message.setText(switch (result.errorCode()) {
             case INVALID_CREDENTIALS -> "이메일 또는 비밀번호를 확인해 주세요.";
+            case INVALID_INPUT -> "이메일 형식과 비밀번호 길이(12~128자)를 확인해 주세요.";
+            case SERVER_ERROR -> "서버에서 로그인 요청을 처리하지 못했어요.";
             case NETWORK_ERROR -> "서버에 연결할 수 없어요.";
             case REQUEST_TIMEOUT -> "서버 응답이 늦어지고 있어요.";
             case null, default -> "로그인 요청을 처리할 수 없어요.";
