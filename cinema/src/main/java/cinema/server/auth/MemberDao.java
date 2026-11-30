@@ -7,8 +7,7 @@ import java.util.Optional;
 
 public class MemberDao {
 
-    // SELECT로 읽은 회원 한 행을 담는다
-    //id(), hash() 같은 읽기 메서드가 자동으로 생깁니다.
+    // SELECT로 읽은 회원 한 행을 담고 record가 제공하는 id(), hash() 등으로 각 값을 조회함.
     record Member(
             long id,
             String displayName,
@@ -16,38 +15,36 @@ public class MemberDao {
             byte[] hash,
             int iterations) {}
 
-    //저장 후 생성된 회원 번호 반환
+    // 회원 정보를 저장하고 MySQL이 생성한 회원 번호를 반환함.
     long insert(String email, String name, byte[] salt, byte[] hash, int iterations)
             throws SQLException {
 
-        //sql의 VALUES을 일단 ?로 채운 후 나중에 채움
+        // SQL의 VALUES에는 ?를 두고 실제 값은 PreparedStatement를 만들고 나서 지정함.
         String sql = """
                 INSERT INTO members
                     (email, display_name, password_salt, password_hash, password_iterations)
                 VALUES (?, ?, ?, ?, ?)
                 """;
 
-        // try 괄호에서 연 DB 자원은 메서드를 벗어날 때 자동으로 닫힘
-        // INSERT 후 자동 발급된 번호까지 읽겠다고 드라이버에 요청합니다.
+        // try 블록이 끝날 때 DB 자원을 닫고, INSERT가 생성할 회원 번호를 읽을 수 있도록 요청함.
         try (var connection = DbConnection.open();
              var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
 
-            //아까 sql에서 비운 값을 채움
-            // SQL의 ?는 왼쪽부터 1번
+            // SQL에서 ?가 나온 순서대로 1번부터 값을 지정함.
             statement.setString(1, email);
             statement.setString(2, name);
             statement.setBytes(3, salt);
             statement.setBytes(4, hash);
             statement.setInt(5, iterations);
 
-            // 여기서 INSERT가 실행, 반환값은 영향을 받은 행 수
+            // INSERT를 실행해 회원 정보를 저장함.
             statement.executeUpdate();
 
-            // INSERT의 결과 행 수와 새 회원 번호는 별개라서 => 생성 키를 따로 읽기
+            // INSERT로 생성된 회원 번호는 getGeneratedKeys()에서 조회함.
             try (var keys = statement.getGeneratedKeys()) {
-                // 결과 커서를 첫 행으로 옮깁니다. 첫 행이 없으면 반환할 번호가 없습니다.
-                if (!keys.next()) {
-                    // 이 줄에 도달한 순간 예외를 발생시켜 정상 반환을 중단합니다.
+                // next()로 첫 결과 행에 이동하고, 행이 없으면 예외로 알림.
+                boolean isGeneratedMemberIdMissing = !keys.next();
+                if (isGeneratedMemberIdMissing) {
                     throw new SQLException("회원 번호를 읽지 못했습니다.");
                 }
                 return keys.getLong(1);
@@ -56,8 +53,8 @@ public class MemberDao {
 
     }
 
-    // 정상 조회 결과는 Member, 정상 조회 실패시 빈 Optional 반환
-    //조회 자체의 실패는 예외로 알립니다.
+    // 회원을 찾으면 Member를 담아 반환하고, 결과가 없으면 빈 Optional을 반환함.
+    // DB 조회 중 발생한 오류는 예외로 전달함.
     Optional<Member> findByEmail(String email) throws SQLException {
         String sql = """
                 SELECT id, display_name, password_salt, password_hash, password_iterations
@@ -69,23 +66,22 @@ public class MemberDao {
              var statement = connection.prepareStatement(sql)) {
             statement.setString(1, email);
 
-            // executeQuery()는 SELECT 결과를 반환합니다. next()로 첫 행의 존재를 확인합니다.
+            // executeQuery()로 SELECT 결과를 받고 next()로 첫 행이 있는지 확인함.
             try (var rows = statement.executeQuery()) {
-                if (!rows.next()) {
+                boolean isMemberRowMissing = !rows.next();
+                if (isMemberRowMissing) {
                     return Optional.empty();
                 }
 
-                //현재 읽고 있는 행에서 열 이름으로 값을 꺼냅니다.
-                long id = rows.getLong("id");                      // 예: 42
-                String name = rows.getString("display_name");    // 예: "민지"
+                // 현재 읽고 있는 행에서 열 이름으로 각 값을 꺼냄.
+                long id = rows.getLong("id");
+                String name = rows.getString("display_name");
                 byte[] salt = rows.getBytes("password_salt");
                 byte[] hash = rows.getBytes("password_hash");
                 int iterations = rows.getInt("password_iterations");
 
-                //꺼낸 값 다섯 개로 회원 객체 하나를 만듭니다.
+                // 조회한 다섯 값을 Member에 담아 인증 서비스에 반환함.
                 Member member = new Member(id, name, salt, hash, iterations);
-
-                // 멤버를 호출한 서비스에 반환
                 return Optional.of(member);
             }
         }
