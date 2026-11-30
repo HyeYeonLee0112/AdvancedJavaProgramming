@@ -6,8 +6,8 @@ import javax.swing.SwingUtilities;
 import com.formdev.flatlaf.FlatLightLaf;
 
 import cinema.client.auth.AuthPanel;
-import cinema.client.auth.MockAuthClient;
 import cinema.client.transport.AuthClient;
+import cinema.client.transport.SocketAuthClient;
 
 public class ClientMain {
     // Java 프로그램이 시작되면 Swing이 화면을 처리하는 곳에서 창을 엽니다.
@@ -24,8 +24,7 @@ public class ClientMain {
         JFrame frame = new JFrame("영화 예매");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
-        // 화면을 개발할 때는 테스트 응답을 연결합니다. 실제 서버 구현이 준비되면 이 줄에서 바꿉니다.
-        AuthClient authClient = new MockAuthClient();
+        AuthClient authClient = new SocketAuthClient();
 
         // 앱의 다음 화면을 만들면 로그인 성공 알림을 띄우는 이 부분에서 연결합니다.
         AuthPanel authPanel = new AuthPanel(authClient, result ->
