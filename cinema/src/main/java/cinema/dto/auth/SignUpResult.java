@@ -12,11 +12,15 @@ public record SignUpResult(boolean success, Long memberId, AuthErrorCode errorCo
 
     public SignUpResult {
         if (success) {
-            if (memberId == null || memberId <= 0 || errorCode != null) {
+            boolean hasInvalidSuccessFields = memberId == null || memberId <= 0 || errorCode != null;
+            if (hasInvalidSuccessFields) {
                 throw new IllegalArgumentException("회원가입 성공 응답에는 회원 번호가 필요합니다.");
             }
-        } else if (memberId != null || errorCode == null) {
-            throw new IllegalArgumentException("회원가입 실패 응답에는 오류 코드가 필요합니다.");
+        } else {
+            boolean hasInvalidFailureFields = memberId != null || errorCode == null;
+            if (hasInvalidFailureFields) {
+                throw new IllegalArgumentException("회원가입 실패 응답에는 오류 코드가 필요합니다.");
+            }
         }
     }
 }
