@@ -14,5 +14,11 @@ public enum AuthErrorCode {
     NETWORK_ERROR,
 
     /** 정해진 시간 안에 서버 응답을 받지 못했습니다. */
-    REQUEST_TIMEOUT
+    REQUEST_TIMEOUT,
+
+    /** 서버가 입력 조건을 충족하지 못한 요청을 거절함. */
+    INVALID_INPUT,
+
+    /** 서버나 데이터베이스 오류로 요청 처리에 실패함. */
+    SERVER_ERROR
 }
