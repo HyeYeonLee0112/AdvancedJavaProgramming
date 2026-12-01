@@ -3,6 +3,7 @@ package cinema.client;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import java.awt.Dimension;
 import com.formdev.flatlaf.FlatLightLaf;
 
 import cinema.client.auth.AuthPanel;
@@ -31,7 +32,7 @@ public class ClientMain {
                 JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요."));
         frame.setContentPane(authPanel);
         frame.pack();
-        frame.setMinimumSize(frame.getSize());
+        frame.setMinimumSize(new Dimension(1000, 800));
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
     }
