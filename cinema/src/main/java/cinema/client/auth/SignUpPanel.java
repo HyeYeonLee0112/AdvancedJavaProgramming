@@ -43,7 +43,6 @@ public final class SignUpPanel extends JPanel {
     private final JPasswordField password = new JPasswordField(26);
     private final JPasswordField passwordConfirm = new JPasswordField(26);
     
-    private final JButton saveButton = new JButton("저장하기");
     private final JButton submitButton = new JButton("가입하기");
     private final JButton backButton = new JButton("로그인으로");
     private final JTextArea message = new JTextArea(3, 26);
@@ -68,13 +67,7 @@ public final class SignUpPanel extends JPanel {
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         /**/
         
-        JLabel text = new JLabel("시연에 사용할 회원 정보를 입력하세요.");
-        text.setFont(new Font("Malgun Gothic", Font.PLAIN, 12));
-        text.setAlignmentX(Component.LEFT_ALIGNMENT);
-        
         textPanel.add(title);
-        textPanel.add(Box.createVerticalStrut(6));
-        textPanel.add(text);
         
         // 좌측 현재 상영작 진회색 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
@@ -89,17 +82,17 @@ public final class SignUpPanel extends JPanel {
         
         String movieName = "듄"; // 임시
         JLabel currentMovieText = new JLabel("현재 상영작   " + movieName);
-        currentMovieText.setForeground(new Color(255, 255, 255));
+        currentMovieText.setForeground(Color.WHITE);
         currentMovieText.setHorizontalAlignment(JLabel.CENTER);
         leftPanel.add(currentMovieText, BorderLayout.SOUTH);
         
         // 우측 회원가입 패널
         JPanel rightPanel = new JPanel(new GridBagLayout());
-        rightPanel.setBackground(new Color(255, 255, 255));
+        rightPanel.setBackground(Color.WHITE);
         // -> 회원가입 패널 안에 정보 기입 칸들
         JPanel form = new JPanel();
         form.setLayout(new BoxLayout(form, BoxLayout.PAGE_AXIS));
-        form.setBackground(new Color(255, 255, 255));
+        form.setBackground(Color.WHITE);
         form.setPreferredSize(new Dimension(360, 500));
 //        form.add(Box.createVerticalStrut(12));
 
@@ -112,6 +105,13 @@ public final class SignUpPanel extends JPanel {
 		addField(form, "이메일", email);
 		addField(form, "비밀번호", password);
 		addField(form, "비밀번호 확인", passwordConfirm);
+		
+		// 버튼
+		submitButton.setBackground(new Color(184, 37, 62));
+		submitButton.setForeground(Color.WHITE);
+		addButton(form, submitButton);
+		
+		addButton(form, backButton);
         
         message.setEditable(false);
         message.setFocusable(false);
@@ -122,14 +122,7 @@ public final class SignUpPanel extends JPanel {
         message.setAlignmentX(LEFT_ALIGNMENT);
         message.getAccessibleContext().setAccessibleName("회원가입 안내");
         form.add(message);
-
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
-        buttons.setAlignmentX(LEFT_ALIGNMENT);
         
-        buttons.add(saveButton);
-        buttons.add(backButton);
-        buttons.add(submitButton);
-        form.add(buttons);
         add(form, BorderLayout.SOUTH);
         rightPanel.add(form);
 
@@ -251,6 +244,19 @@ public final class SignUpPanel extends JPanel {
         form.add(label);
         form.add(Box.createVerticalStrut(10));
         form.add(field);
+        form.add(Box.createVerticalStrut(10));
+    }
+    
+    private void addButton(JPanel form, JButton button) {
+    	button.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
+    	button.setPreferredSize(new Dimension(120, 40));
+    	
+    	Dimension fieldSize = new Dimension(420, 30);
+        button.setPreferredSize(fieldSize);
+        button.setMinimumSize(fieldSize);
+        button.setMaximumSize(fieldSize);
+    	
+		form.add(button);
         form.add(Box.createVerticalStrut(10));
     }
 }
