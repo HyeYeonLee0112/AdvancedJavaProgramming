@@ -50,20 +50,13 @@ public final class SignUpPanel extends JPanel {
     private final JButton backButton = new JButton("로그인으로");
     private final JTextArea message = new JTextArea(3, 26);
     
-    // 가입 폼을 만들고 제출과 로그인 화면으로 돌아가기 동작을 연결합니다.
     SignUpPanel(AuthClient authClient, AuthPanel screens) {
         super(new BorderLayout(0, 20));
-//    	super(new GridBagLayout());
         setPreferredSize(new Dimension(900, 650));
         setBorder(BorderFactory.createEmptyBorder(24, 60, 24, 60));
         
         this.authClient = authClient;
         this.screens = screens;
-        
-//        // 상단 글씨 영역
-//        JPanel textPanel = new JPanel();
-//        textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
-//        textPanel.setOpaque(false);
         
         JLabel title = new JLabel("회원가입");
         title.setFont(new Font("Malgun Gothic", Font.BOLD, 24));
@@ -73,10 +66,8 @@ public final class SignUpPanel extends JPanel {
         // 좌측 현재 상영작 진회색 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
         AuthPanel.addPanel(leftPanel, 100); // 100해도 비율있어서 ㄱㅊ
-//        leftPanel.setBorder(BorderFactory.createEmptyBorder(100, 50, 20, 50));
         leftPanel.setBackground(new Color(24, 33, 49));
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
-//        leftPanel.setPreferredSize(new Dimension(300, 600));
         
         // 좌측 상영작 이미지
         ImageIcon movieImage = new ImageIcon("sample.jpg");
@@ -99,15 +90,6 @@ public final class SignUpPanel extends JPanel {
         JPanel signUpInput = new JPanel();
         signUpInput.setLayout(new BoxLayout(signUpInput, BoxLayout.PAGE_AXIS));
         signUpInput.setBackground(Color.WHITE);
-//        signUpInput.setPreferredSize(new Dimension(360, 460));
-//        signUpInput.setMinimumSize(new Dimension(360, 460));
-//        rightPanel.add(form, new GridBagConstraints());
-//        form.add(Box.createVerticalStrut(12));
-
-//        // 세 컴포넌트 정렬
-//        add(textPanel, BorderLayout.NORTH);
-//        add(leftPanel, BorderLayout.WEST);
-//        add(rightPanel, BorderLayout.CENTER);
 
         AuthPanel.addField(signUpInput, "이름", name);
         AuthPanel.addField(signUpInput, "이메일", email);
@@ -124,10 +106,6 @@ public final class SignUpPanel extends JPanel {
 		AuthPanel.addButton(signUpInput, backButton);
 		backButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
 		
-//		add(leftPanel, new GridBagConstraints());
-//		add(rightPanel, new GridBagConstraints());
-
-//      add(form, BorderLayout.SOUTH);
 		rightPanel.add(signUpInput);
 		
 		// 4. 4 : 6 비율을 유지하는 중앙 분할 컨테이너 (CENTER)

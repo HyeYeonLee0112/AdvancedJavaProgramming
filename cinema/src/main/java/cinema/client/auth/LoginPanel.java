@@ -55,25 +55,18 @@ public final class LoginPanel extends JPanel {
         this.authClient = authClient;
         this.screens = screens;
         
-     // 상단 글씨 영역
-//        JPanel textPanel = new JPanel();
-//        textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
-//        textPanel.setOpaque(false);
-        
+        // 타이틀
         JLabel title = new JLabel("로그인");
         title.setFont(new Font("Malgun Gothic", Font.BOLD, 24));
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         add(title, BorderLayout.NORTH);
-//        textPanel.add(title);
         /**/
         
         // 좌측 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
         AuthPanel.addPanel(leftPanel, 100);
-//        leftPanel.setBorder(BorderFactory.createEmptyBorder(100, 50, 20, 50));
         leftPanel.setBackground(new Color(24, 33, 49));
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
-//        leftPanel.setPreferredSize(new Dimension(300, 600));
         
         // 상영작 이미지
         ImageIcon movieImage = new ImageIcon("sample.jpg");
@@ -95,15 +88,6 @@ public final class LoginPanel extends JPanel {
         JPanel loginPanel = new JPanel();
         loginPanel.setLayout(new BoxLayout(loginPanel, BoxLayout.PAGE_AXIS));
         loginPanel.setBackground(Color.WHITE);
-//        form.setPreferredSize(new Dimension(360, 460));
-//        form.setMinimumSize(new Dimension(360, 460));
-//        rightPanel.add(form, new GridBagConstraints());
-//        form.add(Box.createVerticalStrut(12));
-
-//        // 세 컴포넌트 정렬
-//        add(textPanel, BorderLayout.NORTH);
-//        add(leftPanel, BorderLayout.WEST);
-//        add(rightPanel, BorderLayout.CENTER);
         
         // 입력칸
 		AuthPanel.addField(loginPanel, "이메일", email);
@@ -118,10 +102,6 @@ public final class LoginPanel extends JPanel {
 		AuthPanel.addButton(loginPanel, signUpButton);
 		signUpButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
 		
-//		add(leftPanel, new GridBagConstraints());
-//		add(rightPanel, new GridBagConstraints());
-
-//      add(form, BorderLayout.SOUTH);
 		rightPanel.add(loginPanel);
 		
 		// 4. 4 : 6 비율을 유지하는 중앙 분할 컨테이너 (CENTER)
@@ -144,7 +124,6 @@ public final class LoginPanel extends JPanel {
         gbc.insets = new Insets(0, 10, 0, 0); // 왼쪽 패널과의 간격
         splitPanel.add(rightPanel, gbc);
 
-//        add(textPanel, BorderLayout.NORTH);
         add(splitPanel, BorderLayout.CENTER);
         
         
@@ -157,13 +136,6 @@ public final class LoginPanel extends JPanel {
         message.setAlignmentX(LEFT_ALIGNMENT);
         message.getAccessibleContext().setAccessibleName("로그인 안내");
         loginPanel.add(message);
-
-//        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
-//        buttons.setAlignmentX(LEFT_ALIGNMENT);
-//        buttons.add(signUpButton);
-//        buttons.add(loginButton);
-//        form.add(buttons);
-//        add(form, BorderLayout.NORTH);
 
         loginButton.addActionListener(event -> submit());
         password.addActionListener(event -> submit());
