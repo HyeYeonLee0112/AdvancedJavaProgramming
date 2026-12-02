@@ -72,7 +72,8 @@ public final class SignUpPanel extends JPanel {
         
         // 좌측 현재 상영작 진회색 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
-        leftPanel.setBorder(BorderFactory.createEmptyBorder(100, 50, 20, 50));
+        AuthPanel.addPanel(leftPanel, 100); // 100해도 비율있어서 ㄱㅊ
+//        leftPanel.setBorder(BorderFactory.createEmptyBorder(100, 50, 20, 50));
         leftPanel.setBackground(new Color(24, 33, 49));
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
 //        leftPanel.setPreferredSize(new Dimension(300, 600));
@@ -91,7 +92,7 @@ public final class SignUpPanel extends JPanel {
         
         // 우측 회원가입 패널
         JPanel rightPanel = new JPanel(new GridBagLayout());
-        AuthPanel.addPanel(rightPanel, 460);
+        AuthPanel.addPanel(rightPanel, 100);
         rightPanel.setPreferredSize(new Dimension(0, 0));
         
         // -> 회원가입 패널 안에 정보 기입 칸들
@@ -108,10 +109,10 @@ public final class SignUpPanel extends JPanel {
 //        add(leftPanel, BorderLayout.WEST);
 //        add(rightPanel, BorderLayout.CENTER);
 
-    	addField(signUpInput, "이름", name);
-		addField(signUpInput, "이메일", email);
-		addField(signUpInput, "비밀번호", password);
-		addField(signUpInput, "비밀번호 확인", passwordConfirm);
+        AuthPanel.addField(signUpInput, "이름", name);
+        AuthPanel.addField(signUpInput, "이메일", email);
+		AuthPanel.addField(signUpInput, "비밀번호", password);
+		AuthPanel.addField(signUpInput, "비밀번호 확인", passwordConfirm);
 		
 		// 가입하기 버튼
 		submitButton.setBackground(new Color(184, 37, 62));
@@ -120,8 +121,8 @@ public final class SignUpPanel extends JPanel {
 		
 		// 로그인으로 버튼
 		signUpInput.add(Box.createVerticalGlue());
-		backButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
 		AuthPanel.addButton(signUpInput, backButton);
+		backButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
 		
 //		add(leftPanel, new GridBagConstraints());
 //		add(rightPanel, new GridBagConstraints());
@@ -264,24 +265,6 @@ public final class SignUpPanel extends JPanel {
         email.setEditable(!busy);
         password.setEditable(!busy);
         passwordConfirm.setEditable(!busy);
-    }
-
-    // 입력칸의 이름과 값을 쓰는 칸을 함께 폼에 추가합니다.
-    private void addField(JPanel form, String title, JTextField field) {
-        JLabel label = new JLabel(title);
-        label.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
-        label.setLabelFor(field);
-        field.setAlignmentX(LEFT_ALIGNMENT);
-        
-        Dimension fieldSize = new Dimension(420, 30);
-        field.setPreferredSize(fieldSize);
-        field.setMinimumSize(fieldSize);
-        field.setMaximumSize(fieldSize);
-        
-        form.add(label);
-        form.add(Box.createVerticalStrut(10));
-        form.add(field);
-        form.add(Box.createVerticalStrut(10));
     }
     
     

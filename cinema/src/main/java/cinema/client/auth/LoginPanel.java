@@ -69,7 +69,8 @@ public final class LoginPanel extends JPanel {
         
         // 좌측 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
-        leftPanel.setBorder(BorderFactory.createEmptyBorder(100, 50, 20, 50));
+        AuthPanel.addPanel(leftPanel, 100);
+//        leftPanel.setBorder(BorderFactory.createEmptyBorder(100, 50, 20, 50));
         leftPanel.setBackground(new Color(24, 33, 49));
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
 //        leftPanel.setPreferredSize(new Dimension(300, 600));
@@ -105,16 +106,17 @@ public final class LoginPanel extends JPanel {
 //        add(rightPanel, BorderLayout.CENTER);
         
         // 입력칸
-		addField(loginPanel, "이메일", email);
-		addField(loginPanel, "비밀번호", password);
+		AuthPanel.addField(loginPanel, "이메일", email);
+		AuthPanel.addField(loginPanel, "비밀번호", password);
 		
-		// 버튼
+		// 로그인 버튼
 		loginButton.setBackground(new Color(184, 37, 62));
 		loginButton.setForeground(Color.WHITE);
 		AuthPanel.addButton(loginPanel, loginButton);
 		
-		signUpButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
+		// 회원가입으로 버튼
 		AuthPanel.addButton(loginPanel, signUpButton);
+		signUpButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
 		
 //		add(leftPanel, new GridBagConstraints());
 //		add(rightPanel, new GridBagConstraints());
@@ -256,23 +258,5 @@ public final class LoginPanel extends JPanel {
         signUpButton.setEnabled(!busy);
         email.setEditable(!busy);
         password.setEditable(!busy);
-    }
-
-    // 입력칸에 이름을 붙여 폼에 추가합니다.
-    private void addField(JPanel form, String title, JTextField field) {
-    	JLabel label = new JLabel(title);
-        label.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
-        label.setLabelFor(field);
-        field.setAlignmentX(LEFT_ALIGNMENT);
-        
-        Dimension fieldSize = new Dimension(420, 30);
-        field.setPreferredSize(fieldSize);
-        field.setMinimumSize(fieldSize);
-        field.setMaximumSize(fieldSize);
-        
-        form.add(label);
-        form.add(Box.createVerticalStrut(10));
-        form.add(field);
-        form.add(Box.createVerticalStrut(10));
     }
 }

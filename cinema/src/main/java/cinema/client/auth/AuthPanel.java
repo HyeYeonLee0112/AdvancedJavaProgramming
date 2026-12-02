@@ -14,7 +14,9 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextField;
 
 import cinema.client.transport.AuthClient;
 import cinema.dto.auth.LoginResult;
@@ -74,11 +76,13 @@ public final class AuthPanel extends JPanel {
     	button.setPreferredSize(new Dimension(120, 40));
     	button.setAlignmentX(Component.LEFT_ALIGNMENT);
     	
+    	button.putClientProperty("FlatLaf.style", "arc: 12");
+    	
     	Dimension buttonSize = new Dimension(420, 30);
         button.setPreferredSize(buttonSize);
         button.setMinimumSize(buttonSize);
         button.setMaximumSize(buttonSize);
-    	
+        
         panel.add(button);
         panel.add(Box.createVerticalStrut(10));
     }
@@ -93,11 +97,32 @@ public final class AuthPanel extends JPanel {
     	panel.setMinimumSize(panelSize);
     	panel.setMaximumSize(panelSize);
     	
+    	panel.putClientProperty("FlatLaf.style", "arc: 20");
+    	
     	JPanel whitePanel = new JPanel(new GridBagLayout());
     	whitePanel.setBackground(Color.WHITE);
     	whitePanel.setPreferredSize(new Dimension(0, 0)); // 4:6 비율 유지용 초기화
     	whitePanel.add(panel);
         
         return whitePanel;
+    }
+    
+    static void addField(JPanel form, String title, JTextField field) {
+    	JLabel label = new JLabel(title);
+        label.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
+        label.setLabelFor(field);
+        field.setAlignmentX(LEFT_ALIGNMENT);
+        
+        Dimension fieldSize = new Dimension(420, 30);
+        field.setPreferredSize(fieldSize);
+        field.setMinimumSize(fieldSize);
+        field.setMaximumSize(fieldSize);
+        
+        field.putClientProperty("FlatLaf.style", "arc: 12");
+        
+        form.add(label);
+        form.add(Box.createVerticalStrut(10));
+        form.add(field);
+        form.add(Box.createVerticalStrut(10));
     }
 }
