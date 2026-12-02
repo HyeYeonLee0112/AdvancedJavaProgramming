@@ -3,8 +3,10 @@ package cinema.server;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.SignUpRequest;
-
 import cinema.server.auth.AuthService;
+
+import cinema.protocol.MovieProtocol;
+import cinema.server.movie.MovieRequestHandler;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -19,6 +21,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 // 클라이언트 연결을 받아 인증 요청을 처리하고 응답을 보냄.
+// 서버를 열고 요청 종류에 맞는 처리 코드로 넘김
 public final class ServerMain {
     private static final String LOCAL_ADDRESS = "127.0.0.1";
     private static final int PORT = 5100;
@@ -36,9 +39,14 @@ public final class ServerMain {
     public static void main(String[] args) throws IOException {
         InetAddress loopback = InetAddress.getByName(LOCAL_ADDRESS);
 
-        // 서버가 실행되는 동안 모든 작업 스레드가 같은 인증 서비스와 세션 저장소를 공유함.
+        //서버가 실행되는 동안 모든 작업 스레드가 같은 서비스/핸들러를 공유함
+        //1. 인증서비스: 인증 서비스와 세션 저장소를 공유함.
         AuthService authService = new AuthService();
 
+        //2. 영화 정보 요청 핸들러
+        MovieRequestHandler movieHandler = new MovieRequestHandler();
+
+        //3. 소켓 통신으로 들어온 요청(가입/로그인/영화 정보 요청...)에 맞게 처리 코드로 넘김
         try (ServerSocket listener = new ServerSocket(PORT, CONNECTION_BACKLOG, loopback);
              ThreadPoolExecutor workers = new ThreadPoolExecutor(
                      WORKER_COUNT, WORKER_COUNT, 0, TimeUnit.SECONDS,
@@ -52,7 +60,7 @@ public final class ServerMain {
 
                 try {
                     // 스레드 풀에 처리를 맡기고 main은 다음 연결을 받는 데 집중함.
-                    workers.execute(() -> handle(clientSocket, authService));
+                    workers.execute(() -> handle(clientSocket, authService, movieHandler));
                 } catch (RejectedExecutionException busy) {
                     // 작업 스레드와 대기열이 모두 차서 처리를 맡기지 못하면 이번 소켓을 닫음.
                     clientSocket.close();
@@ -62,7 +70,7 @@ public final class ServerMain {
     }
 
     // 연결 하나에서 명령 하나를 읽고 응답한 뒤, try 블록이 끝날 때 소켓을 닫음.
-    private static void handle(Socket clientSocket, AuthService authService) {
+    private static void handle(Socket clientSocket, AuthService authService, MovieRequestHandler movieHandler) {
         try (clientSocket) {
             // 소켓에서 읽을 데이터가 오지 않을 때 최대 5초 동안 기다리도록 설정함.
             clientSocket.setSoTimeout(READ_TIMEOUT_MILLIS);
@@ -74,6 +82,8 @@ public final class ServerMain {
             switch (command) {
                 case "SIGN_UP" -> handleSignUp(input, output, authService);
                 case "LOGIN" -> handleLogin(input, output, authService);
+                case MovieProtocol.LIST_MOVIES -> movieHandler.listMovies(output);
+                case MovieProtocol.GET_MOVIE -> movieHandler.getMovie(input, output);
                 default -> {
                     output.writeBoolean(false);
                     output.writeUTF(AuthErrorCode.INVALID_INPUT.name());
