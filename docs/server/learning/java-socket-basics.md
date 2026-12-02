@@ -18,7 +18,7 @@
 
 ```java
 Socket clientSocket = listener.accept();
-workers.execute(() -> handle(clientSocket, authService));
+workers.execute(() -> handle(clientSocket, authHandler, movieHandler));
 ```
 
 첫 번째 줄은 **운영체제가 받아 둔 연결 하나를 가져오는 줄**입니다. 두 번째 줄은 **그 연결에서 `handle()`을 실행할 작업을 스레드 풀에 맡기는 줄**입니다. `() -> handle(...)`는 스레드 풀이 차례가 되었을 때 실행할 작업이에요.
@@ -42,7 +42,7 @@ workers.execute(() -> handle(clientSocket, authService));
 | `WORK_QUEUE_CAPACITY = 16` | `accept()` 후. 작업 스레드가 비기를 기다립니다. | `ThreadPoolExecutor`에 전달한 `ArrayBlockingQueue`. |
 | `WORKER_COUNT = 4` | 차례가 와서 `handle()`을 실행합니다. | 스레드 풀에 속한 작업 스레드 4개. |
 
-구현에서 첫 번째 `WORKER_COUNT`는 기본 스레드 수, 두 번째는 최대 스레드 수입니다. 둘 다 4라서 작업 스레드는 필요에 따라 4개까지 만들어지고, 작업을 마치면 대기열에서 다음 작업을 가져옵니다. 네 스레드가 바쁘고 작업 대기열 16칸도 꽉 찼다면, `execute()`에서 예외가 발생해 그때 받아 둔 `clientSocket`을 닫습니다. [Java 21 ThreadPoolExecutor](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html) · [연결을 받는 main 코드](../../../cinema/src/main/java/cinema/server/ServerMain.java#L37)
+구현에서 첫 번째 `WORKER_COUNT`는 기본 스레드 수, 두 번째는 최대 스레드 수입니다. 둘 다 4라서 작업 스레드는 필요에 따라 4개까지 만들어지고, 작업을 마치면 대기열에서 다음 작업을 가져옵니다. 네 스레드가 바쁘고 작업 대기열 16칸도 꽉 찼다면, `execute()`에서 예외가 발생해 그때 받아 둔 `clientSocket`을 닫습니다. [Java 21 ThreadPoolExecutor](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html) · [연결을 받는 main 코드](../../../cinema/src/main/java/cinema/server/ServerMain.java#L35)
 
 예를 들어 `accept()`로 연결을 계속 받는 동안 처리 중인 작업이 하나도 끝나지 않았다고 가정해 보세요. **1~4번은 처리 중**, **5~20번은 작업 대기열**, **21번은 제출이 거절되어 연결 종료**입니다. 이 숫자는 이미 `accept()`로 받은 작업을 기준으로 합니다.
 
@@ -73,25 +73,28 @@ workers.execute(() -> handle(clientSocket, authService));
 
 ## 4. 로그인 요청 하나를 코드에서 따라가기
 
-클라이언트가 `LOGIN → 이메일 → 비밀번호` 순으로 쓰면, `ServerMain.handle()`이 **먼저 `LOGIN`을 읽고** `handleLogin()`을 호출합니다. `handleLogin()` 안의 첫 `readUTF()`는 그래서 이메일을 읽습니다. 그다음 `readUTF()`는 비밀번호를 읽습니다. [요청 분기](../../../cinema/src/main/java/cinema/server/ServerMain.java#L66) · [로그인 요청 읽기](../../../cinema/src/main/java/cinema/server/ServerMain.java#L116)
+클라이언트가 `LOGIN → 이메일 → 비밀번호` 순으로 쓰면, `ServerMain.handle()`이 먼저 `LOGIN`을 읽고 `AuthRequestHandler.login()`에 처리를 맡깁니다. 핸들러 안의 첫 `readUTF()`는 이메일을 읽고, 그다음 `readUTF()`는 비밀번호를 읽습니다. [요청 분기](../../../cinema/src/main/java/cinema/server/ServerMain.java#L73) · [로그인 요청 읽기](../../../cinema/src/main/java/cinema/server/auth/AuthRequestHandler.java#L33)
 
 ```mermaid
 sequenceDiagram
     participant C as 예제 클라이언트
     participant L as ServerMain.main() 연결 받기
     participant H as ServerMain.handle() 작업 스레드
+    participant R as AuthRequestHandler.login() 요청 처리
     participant A as AuthService.login() 인증 처리
     C->>L: 127.0.0.1:5100에 연결
     L->>H: accept로 받은 소켓의 작업을 execute로 제출
     C->>H: 스트림에 LOGIN, 이메일, 비밀번호를 순서대로 씀
-    H->>H: readUTF로 명령을 읽고 handleLogin 호출
-    H->>A: LoginRequest에 이메일·비밀번호를 담아 전달
-    A-->>H: 성공 정보 또는 오류 코드를 담은 LoginResult
-    H-->>C: 성공 여부를 먼저 쓰고 해당 결과를 씀
-    H->>H: flush 후 해당 연결의 Socket 닫기
+    H->>R: LOGIN 명령을 읽고 로그인 처리 호출
+    R->>A: 이메일·비밀번호를 읽어 LoginRequest로 전달
+    A-->>R: 성공 정보 또는 오류 코드를 담은 LoginResult
+    R->>R: 성공 여부를 먼저 쓰고 해당 결과를 씀
+    R-->>H: 응답 작성 완료
+    H-->>C: 응답을 전송함
+    H->>H: 해당 연결의 Socket 닫기
 ```
 
-이 그림의 클라이언트는 **아래 실습 예제**예요. 연결이 이루어진 뒤 클라이언트가 먼저 보낸 바이트도 작업 스레드가 나중에 읽을 수 있습니다. `AuthService.login()`이 회원과 비밀번호를 확인하고 성공하면 세션 토큰을 발급합니다. `handleLogin()`은 반환된 결과를 아래 순서로 써요. [현재 AuthService.login](../../../cinema/src/main/java/cinema/server/auth/AuthService.java#L67)
+이 그림의 클라이언트는 **아래 실습 예제**예요. 연결이 이루어진 뒤 클라이언트가 먼저 보낸 바이트도 작업 스레드가 나중에 읽을 수 있습니다. `AuthService.login()`이 회원과 비밀번호를 확인하고 성공하면 세션 토큰을 발급합니다. `AuthRequestHandler.login()`은 반환된 결과를 아래 순서로 써요. [현재 AuthService.login](../../../cinema/src/main/java/cinema/server/auth/AuthService.java#L67)
 
 | 요청 | 서버가 읽는 순서 | 성공 응답 | 실패 응답 |
 | --- | --- | --- | --- |
