@@ -1,7 +1,5 @@
 # 영화 예매 개발 문서
 
-[기획서 (Google Docs, 읽기 전용)](https://docs.google.com/document/d/1eEPOAv9FHfAKLSMyRx1fItmP8E05Gkl1ATSmyDHbFik/edit?usp=drivesdk)에서 기능 범위와 실제 Swing 화면 캡처를 볼 수 있습니다.
-
 | 문서 | 내용 |
 | --- | --- |
 | [프로젝트 구성](architecture.md) | Swing 화면, Java 소켓 서버, MySQL이 맡는 역할과 예매 처리 규칙 |
