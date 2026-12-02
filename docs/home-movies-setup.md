@@ -503,7 +503,7 @@ public final class MovieRequestHandler {
 
 **이 파일이 하는 일** 서버를 열고 들어온 명령을 읽어 알맞은 처리 코드로 넘깁니다. 영화 목록과 상세 명령은 `MovieRequestHandler`가 맡습니다.
 
-클래스 선언 위 파일 설명을 `// 서버를 열고 요청 종류에 맞는 처리 코드로 넘김.`으로 갱신합니다.
+클래스 선언 위에 서버가 연결을 받고 요청에 맞는 핸들러를 호출한다는 설명을 적습니다.
 
 Eclipse에서는 **cinema → src/main/java → cinema.server → ServerMain.java**를 엽니다. 기존 `SIGN_UP`과 `LOGIN` 분기는 그대로 두고 다음 위치에 추가합니다.
 
@@ -514,7 +514,7 @@ Eclipse에서는 **cinema → src/main/java → cinema.server → ServerMain.jav
    import cinema.server.movie.MovieRequestHandler;
    ```
 
-2. `main()`의 `AuthService authService = new AuthService();` 다음에 추가합니다.
+2. `main()`에서 `AuthRequestHandler authHandler`를 생성한 다음에 추가합니다.
 
    ```java
    MovieRequestHandler movieHandler = new MovieRequestHandler();
@@ -523,13 +523,13 @@ Eclipse에서는 **cinema → src/main/java → cinema.server → ServerMain.jav
 3. 새 연결을 작업 스레드에 넘기는 줄을 아래처럼 수정합니다.
 
    ```java
-   workers.execute(() -> handle(clientSocket, authService, movieHandler));
+   workers.execute(() -> handle(clientSocket, authHandler, movieHandler));
    ```
 
 4. `handle()`의 첫 줄을 아래 선언으로 바꿉니다.
 
    ```java
-   private static void handle(Socket clientSocket, AuthService authService,
+   private static void handle(Socket clientSocket, AuthRequestHandler authHandler,
                               MovieRequestHandler movieHandler) {
    ```
 
@@ -661,14 +661,14 @@ public final class SocketMovieClient implements MovieClient {
 
 ### 4-1. Swing 화면을 붙이기 전에 콘솔에서 확인하기
 
-**만들기** `cinema/src/main/java/cinema/client/movie/MovieReadCheck.java`
+**파일** `cinema/src/test/java/cinema/client/check/MovieReadCheck.java`
 
 **이 파일이 하는 일** 서버에 영화 목록과 상세를 요청해 응답을 콘솔에 출력합니다. Swing 화면을 연결하기 전에 성공과 실패 응답을 확인하는 실행 파일입니다.
 
-Eclipse에서 `cinema.client.movie` 패키지를 만든 뒤 아래 확인용 클래스를 넣습니다. `ServerMain`을 켜 둔 상태에서 파일을 우클릭해 **Run As → Java Application**을 누릅니다.
+Eclipse에서 `src/test/java` 아래 `cinema.client.check` 패키지를 엽니다. `ServerMain`을 켜 둔 상태에서 `MovieReadCheck.java`를 우클릭해 **Run As → Java Application**을 누릅니다.
 
 ```java
-package cinema.client.movie;
+package cinema.client.check;
 
 import cinema.client.transport.MovieClient;
 import cinema.client.transport.SocketMovieClient;
@@ -712,36 +712,15 @@ public final class MovieReadCheck {
 
 ## 5. 홈 화면에서 연결할 때
 
-### 5-1. 시안의 포스터와 대표 배경 가져오기
+### 5-1. 앱에 포함된 포스터와 대표 배경 표시하기
 
-**만들기** `cinema/src/main/resources/movies/`
+**리소스 폴더** `cinema/src/main/resources/movies/`
 
-**이 폴더가 하는 일** 영화 다섯 편의 포스터와 듄의 대표 배경을 담는 폴더입니다. `dune-hero.jpg`는 대표 소개에, 나머지 JPEG 다섯 개는 각 영화 카드와 상세 창에 쓰입니다.
+**이 폴더가 하는 일** 시안의 포스터 다섯 장과 듄의 대표 배경을 Swing 앱과 함께 배포합니다. 홈과 상세 화면에서 같은 파일을 참조합니다.
 
-시안 HTML에 들어 있는 JPEG 6개를 아래 명령으로 복원합니다. **저장소 루트의 PowerShell**에서 실행하고, 첫 줄의 HTML 위치는 본인 PC에 맞게 지정합니다.
+서버가 `/movies/dune.jpg`를 내려주면 `getClass().getResource(summary.posterRef())`로 포스터를 찾습니다. 대표 배경은 같은 방식으로 상세 응답의 `backdropRef()`를 사용합니다.
 
-```powershell
-$wireframePath = 'C:/Users/이혜연/Downloads/영화예매_와이어프레임.html'
-$wireframe = Get-Content -LiteralPath $wireframePath -Encoding utf8 -Raw
-$posterMatch = [regex]::Match($wireframe, '(?s)const posterData\s*=\s*(\{.*?\});')
-$heroMatch = [regex]::Match($wireframe, "const homeHeroImage='data:image/jpeg;base64,([A-Za-z0-9+/=]+)'")
-if (!$posterMatch.Success -or !$heroMatch.Success) {
-    throw '포스터와 배경이 포함된 시안 HTML을 선택해 주세요.'
-}
-
-$posterData = $posterMatch.Groups[1].Value | ConvertFrom-Json
-$movieFolder = Join-Path (Get-Location) 'cinema/src/main/resources/movies'
-$null = New-Item -ItemType Directory -Path $movieFolder -Force
-
-foreach ($key in @('dune', 'chiikawa', 'fall2', 'final-interview', 'lalaland')) {
-    $encoded = ([string]$posterData.$key) -replace '^data:image/jpeg;base64,', ''
-    [IO.File]::WriteAllBytes((Join-Path $movieFolder "$key.jpg"), [Convert]::FromBase64String($encoded))
-}
-[IO.File]::WriteAllBytes((Join-Path $movieFolder 'dune-hero.jpg'),
-    [Convert]::FromBase64String($heroMatch.Groups[1].Value))
-```
-
-Eclipse에서 프로젝트를 새로고침합니다. 서버가 `/movies/dune.jpg`를 내려주면 화면에서 `getClass().getResource(summary.posterRef())`로 읽을 수 있습니다.
+Eclipse에서 프로젝트를 새로고침하고, 서버를 켠 상태에서 [MovieHomeExample.java](../cinema/src/test/java/cinema/client/check/MovieHomeExample.java)를 **Run As → Java Application**으로 실행합니다. 첫 영화인 듄의 포스터와 배경이 표시되며, 다른 영화를 선택하고 **영화 정보**를 누르면 선택한 작품의 포스터와 상세가 표시됩니다.
 
 ### 5-2. 예린님과 맞출 화면 동작
 

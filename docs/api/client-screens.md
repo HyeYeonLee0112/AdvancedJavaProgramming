@@ -6,7 +6,7 @@ HTML 와이어프레임의 11개 화면을 Swing으로 옮길 때 필요한 Java
 | --- | --- |
 | 화면과 버튼 흐름 | [영화 예매 시스템 PRD v1.0](https://docs.google.com/document/d/1yQIgJ5Y3EcgWB8MWLOHYfoYj5jfqNnHRqapfP1towU4)의 동작 기준과 `영화예매_와이어프레임.html`의 화면 배치를 따름 |
 | 구현 환경 | Eclipse, Java 21, Swing·FlatLaf, Java 소켓 서버, MySQL |
-| 현재 연결된 기능 | `AuthClient.signUp(...)`과 `login(...)`은 소켓에 연결됨. `ClientMain`은 인증 화면과 로그인 성공 알림까지 표시함. `MovieClient.listMovies()`와 `getMovie(...)`는 호출 타입이 마련됐으며 서버 라우팅과 조회는 예정임 |
+| 현재 연결된 기능 | `AuthClient.signUp(...)`과 `login(...)`은 소켓에 연결됨. `ClientMain`은 인증 화면과 로그인 성공 알림까지 표시함. `SocketMovieClient`로 영화 목록과 상세를 MySQL에서 조회할 수 있고, 별도 Swing 예제에 연결됨. 실제 앱 홈 화면 연결은 예정임 |
 | 구현 예정 규격 | 영화 정렬에 필요한 응답 필드, 회차·좌석·예매 호출, 가입 직후 로그인과 화면 복귀, 로그아웃을 아래 규격으로 연결함 |
 | 시연 도구 | HTML의 팀 검토 메모, 검토 파일 가져오기·내보내기, 시연 예매 초기화·전체 기록은 팀 검토용임. 고객 화면 범위에서는 본인 예매만 조회함 |
 
@@ -334,8 +334,8 @@ PRD 기준은 이름 1~50자, 비밀번호 12~128자다. 현재 `SignUpPanel`은
 | --- | --- | --- |
 | `AuthClient` | `SignUpResult signUp(SignUpRequest request)` | 생성된 회원 번호 또는 가입 오류. 현재 소켓에 연결됨 |
 | `AuthClient` | `LoginResult login(LoginRequest request)` | 회원 정보와 세션 토큰 또는 로그인 오류. 현재 소켓에 연결됨 |
-| `MovieClient` | `MovieListResult listMovies()` | 기본순으로 정렬한 `List<MovieSummary>`. 메서드 선언이 있고 조회 연결은 예정 |
-| `MovieClient` | `MovieDetailResult getMovie(long movieId)` | `MovieDetail`. 메서드 선언이 있고 조회 연결은 예정 |
+| `MovieClient` | `MovieListResult listMovies()` | 기본순으로 정렬한 `List<MovieSummary>`. `SocketMovieClient`로 소켓 조회 가능 |
+| `MovieClient` | `MovieDetailResult getMovie(long movieId)` | `MovieDetail`. `SocketMovieClient`로 소켓 조회 가능 |
 | `MovieClient` | `ShowtimeListResult listShowtimes(ShowtimeQuery query)` | `List<ShowtimeSummary>` |
 | `MovieClient` | `SeatMapResult getSeatMap(long showtimeId)` | 해당 회차의 `List<SeatInfo>` |
 | `BookingClient` | `QuoteResult getQuote(QuoteRequest request)` | `PriceQuote` |
