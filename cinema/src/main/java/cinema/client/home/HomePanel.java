@@ -4,6 +4,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.Image;
 
 public class HomePanel extends JPanel {
 
@@ -67,19 +68,19 @@ public class HomePanel extends JPanel {
 
         JLabel badgeLabel = new JLabel("추천 상영작");
         badgeLabel.setForeground(new Color(226, 137, 156));
-        badgeLabel.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        badgeLabel.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
 
         JLabel titleLabel = new JLabel("듄");
         titleLabel.setForeground(Color.WHITE);
-        titleLabel.setFont(new Font("맑은 고딕", Font.BOLD, 34));
+        titleLabel.setFont(new Font("Malgun Gothic", Font.BOLD, 34));
 
         JLabel metaLabel = new JLabel("12세 관람가  /  SF  /  155분");
         metaLabel.setForeground(new Color(200, 205, 215));
-        metaLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+        metaLabel.setFont(new Font("Malgun Gothic", Font.PLAIN, 13));
 
         JLabel descLabel = new JLabel("사막 행성 아라키스에서 폴이 자신의 운명과 마주한다.");
         descLabel.setForeground(new Color(225, 230, 235));
-        descLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+        descLabel.setFont(new Font("Malgun Gothic", Font.PLAIN, 13));
 
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         btnRow.setOpaque(false);
@@ -110,7 +111,7 @@ public class HomePanel extends JPanel {
         quickBar.setBorder(new EmptyBorder(14, 25, 14, 25));
 
         JLabel title = new JLabel("빠른예매");
-        title.setFont(new Font("맑은 고딕", Font.BOLD, 16));
+        title.setFont(new Font("Malgun Gothic", Font.BOLD, 16));
         title.setForeground(COLOR_TEXT_MAIN);
         quickBar.add(title, BorderLayout.WEST);
 
@@ -153,10 +154,10 @@ public class HomePanel extends JPanel {
         panel.setOpaque(false);
 
         JLabel label = new JLabel(labelText);
-        label.setFont(new Font("맑은 고딕", Font.PLAIN, 11));
+        label.setFont(new Font("Malgun Gothic", Font.PLAIN, 11));
         label.setForeground(COLOR_TEXT_SUB);
 
-        comboBox.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+        comboBox.setFont(new Font("Malgun Gothic", Font.PLAIN, 13));
         comboBox.setBackground(Color.WHITE);
 
         panel.add(label, BorderLayout.NORTH);
@@ -172,11 +173,11 @@ public class HomePanel extends JPanel {
         header.setOpaque(false);
 
         JLabel sectionTitle = new JLabel("현재 상영작");
-        sectionTitle.setFont(new Font("맑은 고딕", Font.BOLD, 18));
+        sectionTitle.setFont(new Font("Malgun Gothic", Font.BOLD, 18));
         sectionTitle.setForeground(COLOR_TEXT_MAIN);
 
         JButton allMoviesBtn = new JButton("전체 영화");
-        allMoviesBtn.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        allMoviesBtn.setFont(new Font("Malgun Gothic", Font.PLAIN, 12));
         allMoviesBtn.setBackground(Color.WHITE);
         allMoviesBtn.setFocusPainted(false);
         allMoviesBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
@@ -189,25 +190,29 @@ public class HomePanel extends JPanel {
         cardsGrid.setOpaque(false);
 
         Object[][] movies = {
-                {"12세", "듄", "SF / 155분", new Color(180, 145, 110)},
-                {"전체", "극장판 치이카와: 인어 섬의 비밀", "애니메이션 / 99분", new Color(130, 195, 235)},
-                {"15세", "폴2: 데드포인트", "스릴러 / 98분", new Color(175, 135, 115)},
-                {"15세", "최종면접", "미스터리 / 107분", new Color(85, 110, 130)},
-                {"12세", "라라랜드", "뮤지컬 / 128분", new Color(75, 70, 135)}
+                {"12세", "듄", "SF / 155분", "src/main/resources/movies/dune.jpg"},
+                {"전체", "극장판 치이카와: 인어 섬의 비밀", "애니메이션 / 99분", "src/main/resources/movies/chiikawa.jpg"},
+                {"15세", "폴2: 데드포인트", "스릴러 / 98분", "src/main/resources/movies/fall2.jpg"},
+                {"15세", "최종면접", "미스터리 / 107분", "src/main/resources/movies/final-interview.jpg"},
+                {"12세", "라라랜드", "뮤지컬 / 128분", "src/main/resources/movies/lalaland.jpg"}
         };
 
         for (Object[] m : movies) {
-            cardsGrid.add(createMovieCard((String) m[0], (String) m[1], (String) m[2], (Color) m[3]));
+        	cardsGrid.add(createMovieCard((String) m[0], (String) m[1], (String) m[2], (String) m[3]));
         }
 
         section.add(cardsGrid, BorderLayout.CENTER);
         return section;
     }
 
-    private JPanel createMovieCard(String ageRating, String title, String meta, Color posterPlaceholderColor) {
+    private JPanel createMovieCard(String ageRating, String title, String meta, String imagePath) {
         RoundedPanel card = new RoundedPanel(12, Color.WHITE);
         card.setLayout(new BorderLayout());
         card.setBorder(new EmptyBorder(10, 10, 12, 10));
+        
+        // 이미지 로드
+        ImageIcon icon = new ImageIcon(imagePath);
+        Image posterImg = icon.getImage();
 
         JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)) {
             @Override
@@ -215,8 +220,19 @@ public class HomePanel extends JPanel {
                 super.paintComponent(g);
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(posterPlaceholderColor);
-                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 8, 8));
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+
+                // 둥근 모서리 영역 설정
+                Shape clip = new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 8, 8);
+                g2.setClip(clip);
+
+                // 이미지가 정상 로드되었으면 꽉 차게 그리기, 아니면 회색 배경
+                if (icon.getIconWidth() > 0) {
+                    g2.drawImage(posterImg, 0, 0, getWidth(), getHeight(), this);
+                } else {
+                    g2.setColor(new Color(220, 224, 230));
+                    g2.fill(clip);
+                }
                 g2.dispose();
             }
         };
@@ -227,7 +243,7 @@ public class HomePanel extends JPanel {
         ageBadge.setOpaque(true);
         ageBadge.setBackground(new Color(30, 35, 45, 210));
         ageBadge.setForeground(Color.WHITE);
-        ageBadge.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+        ageBadge.setFont(new Font("Malgun Gothic", Font.BOLD, 11));
         ageBadge.setBorder(new EmptyBorder(3, 7, 3, 7));
         posterPanel.add(ageBadge);
 
@@ -237,12 +253,12 @@ public class HomePanel extends JPanel {
         infoPanel.setBorder(new EmptyBorder(10, 2, 10, 2));
 
         JLabel titleLabel = new JLabel("<html><div style='width:145px;'>" + title + "</div></html>");
-        titleLabel.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        titleLabel.setFont(new Font("Malgun Gothic", Font.BOLD, 13));
         titleLabel.setForeground(COLOR_TEXT_MAIN);
         titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel metaLabel = new JLabel(meta);
-        metaLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 11));
+        metaLabel.setFont(new Font("Malgun Gothic", Font.PLAIN, 11));
         metaLabel.setForeground(COLOR_TEXT_SUB);
         metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
@@ -251,7 +267,7 @@ public class HomePanel extends JPanel {
         infoPanel.add(metaLabel);
 
         JButton bookBtn = new JButton("예매");
-        bookBtn.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        bookBtn.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
         bookBtn.setForeground(COLOR_TEXT_MAIN);
         bookBtn.setBackground(new Color(248, 249, 250));
         bookBtn.setFocusPainted(false);
@@ -269,7 +285,7 @@ public class HomePanel extends JPanel {
 
     private JButton createStyledButton(String text, Color bg, Color fg) {
         JButton btn = new JButton(text);
-        btn.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        btn.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
         btn.setBackground(bg);
         btn.setForeground(fg);
         btn.setFocusPainted(false);
