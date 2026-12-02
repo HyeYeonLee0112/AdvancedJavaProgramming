@@ -60,7 +60,6 @@ public final class LoginPanel extends JPanel {
         title.setFont(new Font("Malgun Gothic", Font.BOLD, 24));
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         add(title, BorderLayout.NORTH);
-        /**/
         
         // 좌측 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
