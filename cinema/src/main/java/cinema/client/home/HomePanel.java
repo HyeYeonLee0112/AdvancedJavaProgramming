@@ -42,21 +42,37 @@ public class HomePanel extends JPanel {
     }
 
     private JPanel createHeroBanner() {
-        RoundedPanel banner = new RoundedPanel(16, new Color(36, 44, 58)) {
+    	ImageIcon heroIcon = new ImageIcon("src/main/resources/movies/dune-hero.jpg");
+        Image heroImg = heroIcon.getImage();
+
+        RoundedPanel banner = new RoundedPanel(16, Color.WHITE) {
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                GradientPaint gp = new GradientPaint(
-                        0, 0, new Color(25, 30, 40),
-                        getWidth(), 0, new Color(75, 95, 115)
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+
+                Shape clip = new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 16, 16);
+                g2.setClip(clip);
+
+                // 1. 원본 사진 먼저 그리기
+                if (heroIcon.getIconWidth() > 0) {
+                    g2.drawImage(heroImg, 0, 0, getWidth(), getHeight(), this);
+                }
+
+                // 2. 왼쪽(불투명 하얀색) -> 오른쪽(투명) 그라데이션 덮기
+                GradientPaint whiteOverlay = new GradientPaint(
+                        0, 0, new Color(24, 33, 49),
+                        getWidth() * 0.65f, 0, new Color(255, 255, 255, 0)
                 );
-                g2.setPaint(gp);
-                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 16, 16));
+                g2.setPaint(whiteOverlay);
+                g2.fill(clip);
+
                 g2.dispose();
             }
         };
+    	
         banner.setLayout(new BorderLayout());
         banner.setMaximumSize(new Dimension(Integer.MAX_VALUE, 240));
         banner.setPreferredSize(new Dimension(1050, 240));
@@ -295,12 +311,21 @@ public class HomePanel extends JPanel {
     }
 
     static class RoundedPanel extends JPanel {
-        private final int radius;
-        private final Color bgColor;
+    	private final int radius;
+        private Color bgColor;
+        private ImageIcon bgImage;
 
+        // 기존 색깔 배경용 생성자
         public RoundedPanel(int radius, Color bgColor) {
             this.radius = radius;
             this.bgColor = bgColor;
+            setOpaque(false);
+        }
+
+        // 사진 배경용 생성자 추가
+        public RoundedPanel(int radius, ImageIcon bgImage) {
+            this.radius = radius;
+            this.bgImage = bgImage;
             setOpaque(false);
         }
 
@@ -308,8 +333,18 @@ public class HomePanel extends JPanel {
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(bgColor);
-            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), radius, radius));
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+
+            Shape clip = new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), radius, radius);
+            g2.setClip(clip);
+
+            if (bgImage != null && bgImage.getIconWidth() > 0) {
+                g2.drawImage(bgImage.getImage(), 0, 0, getWidth(), getHeight(), this);
+            } else if (bgColor != null) {
+                g2.setColor(bgColor);
+                g2.fill(clip);
+            }
+
             g2.dispose();
             super.paintComponent(g);
         }
