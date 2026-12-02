@@ -14,7 +14,7 @@
 ```java
 boolean isTokenMissing = token == null || token.isBlank();
 if (isTokenMissing) {
-    // 조회에 사용할 토큰이 없어 빈 결과를 반환함.
+    // 조회에 사용할 토큰이 없어 빈 결과를 반환함
     return OptionalLong.empty();
 }
 ```
