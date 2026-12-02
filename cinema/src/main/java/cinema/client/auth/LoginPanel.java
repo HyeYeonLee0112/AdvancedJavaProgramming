@@ -1,12 +1,23 @@
 package cinema.client.auth;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.awt.RenderingHints;
+
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
+
+import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -30,25 +41,111 @@ public final class LoginPanel extends JPanel {
 
     private final JTextField email = new JTextField(26);
     private final JPasswordField password = new JPasswordField(26);
+    
     private final JButton loginButton = new JButton("로그인");
-    private final JButton signUpButton = new JButton("회원가입");
+    private final JButton signUpButton = new JButton("회원가입으로");
     private final JTextArea message = new JTextArea(3, 26);
 
     // 로그인 폼을 만들고 버튼과 Enter 키에 어떤 동작을 할지 연결합니다.
     LoginPanel(AuthClient authClient, AuthPanel screens) {
-        super(new BorderLayout());
+        super(new BorderLayout(0, 20));
+        setPreferredSize(new Dimension(900, 650));
+        setBorder(BorderFactory.createEmptyBorder(24, 60, 24, 60));
+        
         this.authClient = authClient;
         this.screens = screens;
-
-        // 위에서부터 제목, 입력칸, 안내 문구, 버튼을 쌓습니다.
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.PAGE_AXIS));
+        
+     // 상단 글씨 영역
+//        JPanel textPanel = new JPanel();
+//        textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
+//        textPanel.setOpaque(false);
+        
         JLabel title = new JLabel("로그인");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 24f));
-        form.add(title);
-        form.add(Box.createVerticalStrut(12));
-        addField(form, "이메일", email);
-        addField(form, "비밀번호", password);
+        title.setFont(new Font("Malgun Gothic", Font.BOLD, 24));
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        add(title, BorderLayout.NORTH);
+//        textPanel.add(title);
+        /**/
+        
+        // 좌측 패널
+        JPanel leftPanel = new JPanel(new BorderLayout());
+        leftPanel.setBorder(BorderFactory.createEmptyBorder(100, 50, 20, 50));
+        leftPanel.setBackground(new Color(24, 33, 49));
+        leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
+//        leftPanel.setPreferredSize(new Dimension(300, 600));
+        
+        // 상영작 이미지
+        ImageIcon movieImage = new ImageIcon("sample.jpg");
+        JLabel imageLabel = new JLabel(movieImage);
+        leftPanel.add(imageLabel, BorderLayout.CENTER);
+        
+        String movieName = "듄"; // 임시
+        JLabel currentMovieText = new JLabel("현재 상영작   " + movieName);
+        currentMovieText.setForeground(Color.WHITE);
+        currentMovieText.setHorizontalAlignment(JLabel.CENTER);
+        leftPanel.add(currentMovieText, BorderLayout.SOUTH);
+        
+        // 우측 로그인 패널
+        JPanel rightPanel = new JPanel(new GridBagLayout());
+        AuthPanel.addPanel(rightPanel, 460);
+        rightPanel.setPreferredSize(new Dimension(0, 0));
+        
+        // -> 로그인 패널 안에 정보 기입 칸들
+        JPanel loginPanel = new JPanel();
+        loginPanel.setLayout(new BoxLayout(loginPanel, BoxLayout.PAGE_AXIS));
+        loginPanel.setBackground(Color.WHITE);
+//        form.setPreferredSize(new Dimension(360, 460));
+//        form.setMinimumSize(new Dimension(360, 460));
+//        rightPanel.add(form, new GridBagConstraints());
+//        form.add(Box.createVerticalStrut(12));
+
+//        // 세 컴포넌트 정렬
+//        add(textPanel, BorderLayout.NORTH);
+//        add(leftPanel, BorderLayout.WEST);
+//        add(rightPanel, BorderLayout.CENTER);
+        
+        // 입력칸
+		addField(loginPanel, "이메일", email);
+		addField(loginPanel, "비밀번호", password);
+		
+		// 버튼
+		loginButton.setBackground(new Color(184, 37, 62));
+		loginButton.setForeground(Color.WHITE);
+		AuthPanel.addButton(loginPanel, loginButton);
+		
+		signUpButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
+		AuthPanel.addButton(loginPanel, signUpButton);
+		
+//		add(leftPanel, new GridBagConstraints());
+//		add(rightPanel, new GridBagConstraints());
+
+//      add(form, BorderLayout.SOUTH);
+		rightPanel.add(loginPanel);
+		
+		// 4. 4 : 6 비율을 유지하는 중앙 분할 컨테이너 (CENTER)
+        JPanel splitPanel = new JPanel(new GridBagLayout());
+        splitPanel.setOpaque(false);
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridy = 0;
+        gbc.weighty = 1.0; // 세로 100% 채우기
+        gbc.fill = GridBagConstraints.BOTH; // 가로·세로 공간 꽉 채우기
+
+        // 왼쪽 패널
+        gbc.gridx = 0;
+        gbc.weightx = 0.4;
+        gbc.insets = new Insets(0, 0, 0, 10); // 오른쪽 패널과의 간격
+        splitPanel.add(leftPanel, gbc);
+
+        // 오른쪽 패널
+        gbc.gridx = 1;
+        gbc.weightx = 0.6;
+        gbc.insets = new Insets(0, 10, 0, 0); // 왼쪽 패널과의 간격
+        splitPanel.add(rightPanel, gbc);
+
+//        add(textPanel, BorderLayout.NORTH);
+        add(splitPanel, BorderLayout.CENTER);
+        
+        
         message.setEditable(false);
         message.setFocusable(false);
         message.setOpaque(false);
@@ -57,14 +154,14 @@ public final class LoginPanel extends JPanel {
         message.setFont(UIManager.getFont("Label.font"));
         message.setAlignmentX(LEFT_ALIGNMENT);
         message.getAccessibleContext().setAccessibleName("로그인 안내");
-        form.add(message);
+        loginPanel.add(message);
 
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
-        buttons.setAlignmentX(LEFT_ALIGNMENT);
-        buttons.add(signUpButton);
-        buttons.add(loginButton);
-        form.add(buttons);
-        add(form, BorderLayout.NORTH);
+//        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
+//        buttons.setAlignmentX(LEFT_ALIGNMENT);
+//        buttons.add(signUpButton);
+//        buttons.add(loginButton);
+//        form.add(buttons);
+//        add(form, BorderLayout.NORTH);
 
         loginButton.addActionListener(event -> submit());
         password.addActionListener(event -> submit());
@@ -163,11 +260,19 @@ public final class LoginPanel extends JPanel {
 
     // 입력칸에 이름을 붙여 폼에 추가합니다.
     private void addField(JPanel form, String title, JTextField field) {
-        JLabel label = new JLabel(title);
+    	JLabel label = new JLabel(title);
+        label.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
         label.setLabelFor(field);
         field.setAlignmentX(LEFT_ALIGNMENT);
+        
+        Dimension fieldSize = new Dimension(420, 30);
+        field.setPreferredSize(fieldSize);
+        field.setMinimumSize(fieldSize);
+        field.setMaximumSize(fieldSize);
+        
         form.add(label);
+        form.add(Box.createVerticalStrut(10));
         form.add(field);
-        form.add(Box.createVerticalStrut(8));
+        form.add(Box.createVerticalStrut(10));
     }
 }

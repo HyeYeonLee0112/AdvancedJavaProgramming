@@ -1,11 +1,21 @@
 package cinema.client.auth;
 
 import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.GridBagLayout;
+import java.awt.Color;
+
 import java.util.Objects;
 import java.util.function.Consumer;
+
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
 import javax.swing.JPanel;
+
 import cinema.client.transport.AuthClient;
 import cinema.dto.auth.LoginResult;
 
@@ -56,5 +66,38 @@ public final class AuthPanel extends JPanel {
     // 로그인 결과를 창에 넘겨 다음 화면을 열 수 있게 합니다.
     void finishLogin(LoginResult result) {
         onLoginSuccess.accept(result);
+    }
+    
+    // 버튼 디자인
+    static void addButton(JPanel panel, JButton button) {
+    	button.setFont(new Font("Malgun Gothic", Font.PLAIN, 12));
+    	button.setPreferredSize(new Dimension(120, 40));
+    	button.setAlignmentX(Component.LEFT_ALIGNMENT);
+    	
+    	Dimension buttonSize = new Dimension(420, 30);
+        button.setPreferredSize(buttonSize);
+        button.setMinimumSize(buttonSize);
+        button.setMaximumSize(buttonSize);
+    	
+        panel.add(button);
+        panel.add(Box.createVerticalStrut(10));
+    }
+    
+    // 패널 디자인
+    static JPanel addPanel(JPanel panel, int height) {
+    	panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+    	panel.setBackground(Color.WHITE);
+    	
+    	Dimension panelSize = new Dimension(360, height);
+    	panel.setPreferredSize(panelSize);
+    	panel.setMinimumSize(panelSize);
+    	panel.setMaximumSize(panelSize);
+    	
+    	JPanel whitePanel = new JPanel(new GridBagLayout());
+    	whitePanel.setBackground(Color.WHITE);
+    	whitePanel.setPreferredSize(new Dimension(0, 0)); // 4:6 비율 유지용 초기화
+    	whitePanel.add(panel);
+        
+        return whitePanel;
     }
 }

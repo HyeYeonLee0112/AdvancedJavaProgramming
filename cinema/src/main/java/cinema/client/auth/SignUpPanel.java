@@ -11,6 +11,7 @@ import java.awt.Component;
 import java.awt.Image;
 import java.awt.GridBagConstraints;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
@@ -59,17 +60,15 @@ public final class SignUpPanel extends JPanel {
         this.authClient = authClient;
         this.screens = screens;
         
-        // 상단 글씨 영역
-        JPanel textPanel = new JPanel();
-        textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
-        textPanel.setOpaque(false);
+//        // 상단 글씨 영역
+//        JPanel textPanel = new JPanel();
+//        textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
+//        textPanel.setOpaque(false);
         
-        /* 글씨 밑 패널과 분리 필요 */
         JLabel title = new JLabel("회원가입");
         title.setFont(new Font("Malgun Gothic", Font.BOLD, 24));
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
-        textPanel.add(title);
-        /**/
+        add(title, BorderLayout.NORTH);
         
         // 좌측 현재 상영작 진회색 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
@@ -78,7 +77,7 @@ public final class SignUpPanel extends JPanel {
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
 //        leftPanel.setPreferredSize(new Dimension(300, 600));
         
-        // 상영작 이미지
+        // 좌측 상영작 이미지
         ImageIcon movieImage = new ImageIcon("sample.jpg");
         JLabel imageLabel = new JLabel(movieImage);
         leftPanel.add(imageLabel, BorderLayout.CENTER);
@@ -89,17 +88,18 @@ public final class SignUpPanel extends JPanel {
         currentMovieText.setHorizontalAlignment(JLabel.CENTER);
         leftPanel.add(currentMovieText, BorderLayout.SOUTH);
         
+        
         // 우측 회원가입 패널
         JPanel rightPanel = new JPanel(new GridBagLayout());
-        rightPanel.setBackground(Color.WHITE);
+        AuthPanel.addPanel(rightPanel, 460);
         rightPanel.setPreferredSize(new Dimension(0, 0));
         
         // -> 회원가입 패널 안에 정보 기입 칸들
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.PAGE_AXIS));
-        form.setBackground(Color.WHITE);
-        form.setPreferredSize(new Dimension(360, 460));
-        form.setMinimumSize(new Dimension(360, 460));
+        JPanel signUpInput = new JPanel();
+        signUpInput.setLayout(new BoxLayout(signUpInput, BoxLayout.PAGE_AXIS));
+        signUpInput.setBackground(Color.WHITE);
+//        signUpInput.setPreferredSize(new Dimension(360, 460));
+//        signUpInput.setMinimumSize(new Dimension(360, 460));
 //        rightPanel.add(form, new GridBagConstraints());
 //        form.add(Box.createVerticalStrut(12));
 
@@ -107,25 +107,27 @@ public final class SignUpPanel extends JPanel {
 //        add(textPanel, BorderLayout.NORTH);
 //        add(leftPanel, BorderLayout.WEST);
 //        add(rightPanel, BorderLayout.CENTER);
-        
-    	addField(form, "이름", name);
-		addField(form, "이메일", email);
-		addField(form, "비밀번호", password);
-		addField(form, "비밀번호 확인", passwordConfirm);
+
+    	addField(signUpInput, "이름", name);
+		addField(signUpInput, "이메일", email);
+		addField(signUpInput, "비밀번호", password);
+		addField(signUpInput, "비밀번호 확인", passwordConfirm);
 		
-		// 버튼
+		// 가입하기 버튼
 		submitButton.setBackground(new Color(184, 37, 62));
 		submitButton.setForeground(Color.WHITE);
-		addButton(form, submitButton);
+		AuthPanel.addButton(signUpInput, submitButton);
 		
+		// 로그인으로 버튼
+		signUpInput.add(Box.createVerticalGlue());
 		backButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
-		addButton(form, backButton);
+		AuthPanel.addButton(signUpInput, backButton);
 		
 //		add(leftPanel, new GridBagConstraints());
 //		add(rightPanel, new GridBagConstraints());
 
 //      add(form, BorderLayout.SOUTH);
-		rightPanel.add(form);
+		rightPanel.add(signUpInput);
 		
 		// 4. 4 : 6 비율을 유지하는 중앙 분할 컨테이너 (CENTER)
         JPanel splitPanel = new JPanel(new GridBagLayout());
@@ -135,19 +137,18 @@ public final class SignUpPanel extends JPanel {
         gbc.weighty = 1.0; // 세로 100% 채우기
         gbc.fill = GridBagConstraints.BOTH; // 가로·세로 공간 꽉 채우기
 
-        // 왼쪽 패널 (40%)
+        // 왼쪽 패널
         gbc.gridx = 0;
         gbc.weightx = 0.4;
         gbc.insets = new Insets(0, 0, 0, 10); // 오른쪽 패널과의 간격
         splitPanel.add(leftPanel, gbc);
 
-        // 오른쪽 패널 (60%)
+        // 오른쪽 패널
         gbc.gridx = 1;
         gbc.weightx = 0.6;
         gbc.insets = new Insets(0, 10, 0, 0); // 왼쪽 패널과의 간격
         splitPanel.add(rightPanel, gbc);
 
-        add(textPanel, BorderLayout.NORTH);
         add(splitPanel, BorderLayout.CENTER);
 		
         
@@ -159,7 +160,7 @@ public final class SignUpPanel extends JPanel {
         message.setFont(UIManager.getFont("Label.font"));
         message.setAlignmentX(LEFT_ALIGNMENT);
         message.getAccessibleContext().setAccessibleName("회원가입 안내");
-        form.add(message);
+        signUpInput.add(message);
         
 
         submitButton.addActionListener(event -> submit());
@@ -283,17 +284,5 @@ public final class SignUpPanel extends JPanel {
         form.add(Box.createVerticalStrut(10));
     }
     
-    private void addButton(JPanel form, JButton button) {
-    	button.setFont(new Font("Malgun Gothic", Font.PLAIN, 12));
-    	button.setPreferredSize(new Dimension(120, 40));
-    	button.setAlignmentX(Component.LEFT_ALIGNMENT);
-    	
-    	Dimension fieldSize = new Dimension(420, 30);
-        button.setPreferredSize(fieldSize);
-        button.setMinimumSize(fieldSize);
-        button.setMaximumSize(fieldSize);
-    	
-		form.add(button);
-        form.add(Box.createVerticalStrut(10));
-    }
+    
 }
