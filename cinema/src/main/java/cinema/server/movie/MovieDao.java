@@ -16,7 +16,7 @@ final class MovieDao {
     List<MovieSummary> listMovies() throws SQLException {
         String sql = """
                 SELECT id, title, english_title, search_alias, genre, rating,
-                       runtime_minutes, poster_ref
+                       runtime_minutes, poster_ref, release_date, is_rerelease, audience_count, score
                 FROM movies
                 WHERE is_showing = TRUE
                 ORDER BY id ASC
@@ -37,7 +37,7 @@ final class MovieDao {
     Optional<MovieDetail> getMovie(long movieId) throws SQLException {
         String sql = """
                 SELECT id, title, english_title, search_alias, genre, rating, runtime_minutes,
-                       poster_ref, synopsis, release_date, is_rerelease, official_url, backdrop_ref
+                       poster_ref, synopsis, release_date, is_rerelease, audience_count, score, official_url, backdrop_ref
                 FROM movies
                 WHERE id = ? AND is_showing = TRUE
                 """;
@@ -53,8 +53,7 @@ final class MovieDao {
 
                 MovieDetail movie = new MovieDetail(
                         readSummary(rows), rows.getString("synopsis"),
-                        rows.getObject("release_date", LocalDate.class),
-                        rows.getBoolean("is_rerelease"), rows.getString("official_url"),
+                        rows.getString("official_url"),
                         rows.getString("backdrop_ref"));
                 return Optional.of(movie);
             }
@@ -66,6 +65,8 @@ final class MovieDao {
         return new MovieSummary(rows.getLong("id"), rows.getString("title"),
                 rows.getString("english_title"), rows.getString("search_alias"),
                 rows.getString("genre"), rows.getString("rating"), rows.getInt("runtime_minutes"),
-                rows.getString("poster_ref"));
+                rows.getString("poster_ref"), rows.getObject("release_date", LocalDate.class),
+                rows.getBoolean("is_rerelease"), rows.getObject("audience_count", Long.class),
+                rows.getBigDecimal("score"));
     }
 }

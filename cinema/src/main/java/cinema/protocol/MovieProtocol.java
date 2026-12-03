@@ -6,6 +6,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 
 // 서버와 클라이언트가 영화 정보를 같은 순서와 자료형으로 쓰고 읽게 함.
 public final class MovieProtocol {
@@ -24,6 +25,19 @@ public final class MovieProtocol {
         output.writeUTF(movie.rating());
         output.writeInt(movie.runtimeMinutes());
         output.writeUTF(movie.posterRef());
+        output.writeLong(movie.releaseDate().toEpochDay());
+        output.writeBoolean(movie.rerelease());
+        // 미집계와 숫자 0을 구분하도록 값의 존재 여부를 먼저 기록함.
+        boolean hasCount = movie.audienceCount() != null;
+        output.writeBoolean(hasCount);
+        if (hasCount) {
+            output.writeLong(movie.audienceCount());
+        }
+        boolean hasScore = movie.score() != null;
+        output.writeBoolean(hasScore);
+        if (hasScore) {
+            output.writeUTF(movie.score().toPlainString());
+        }
     }
 
     // 영화 요약 필드를 규격 순서대로 읽음.
@@ -36,15 +50,20 @@ public final class MovieProtocol {
         String rating = input.readUTF();
         int runtimeMinutes = input.readInt();
         String posterRef = input.readUTF();
-        return new MovieSummary(movieId, title, englishTitle, searchAlias, genre, rating, runtimeMinutes, posterRef);
+        LocalDate date = LocalDate.ofEpochDay(input.readLong());
+        boolean rerelease = input.readBoolean();
+        boolean hasCount = input.readBoolean();
+        Long count = hasCount ? input.readLong() : null;
+        boolean hasScore = input.readBoolean();
+        BigDecimal score = hasScore ? new BigDecimal(input.readUTF()) : null;
+        return new MovieSummary(movieId, title, englishTitle, searchAlias, genre,
+                rating, runtimeMinutes, posterRef, date, rerelease, count, score);
     }
 
     // 요약에 줄거리·개봉 정보·이미지 참조값을 이어 씀.
     public static void writeDetail(DataOutputStream output, MovieDetail movie) throws IOException {
         writeSummary(output, movie.summary());
         output.writeUTF(movie.synopsis());
-        output.writeLong(movie.releaseDate().toEpochDay());
-        output.writeBoolean(movie.rerelease());
         output.writeUTF(movie.officialUrl());
         output.writeUTF(movie.backdropRef());
     }
@@ -53,10 +72,8 @@ public final class MovieProtocol {
     public static MovieDetail readDetail(DataInputStream input) throws IOException {
         MovieSummary summary = readSummary(input);
         String synopsis = input.readUTF();
-        LocalDate releaseDate = LocalDate.ofEpochDay(input.readLong());
-        boolean rerelease = input.readBoolean();
         String officialUrl = input.readUTF();
         String backdropRef = input.readUTF();
-        return new MovieDetail(summary, synopsis, releaseDate, rerelease, officialUrl, backdropRef);
+        return new MovieDetail(summary, synopsis, officialUrl, backdropRef);
     }
 }
