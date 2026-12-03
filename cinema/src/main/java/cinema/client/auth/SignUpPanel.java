@@ -2,9 +2,20 @@ package cinema.client.auth;
 
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.GridBagLayout;
 import java.awt.Font;
+import java.awt.Container;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Component;
+import java.awt.Image;
+import java.awt.GridBagConstraints;
+import java.awt.Insets;
+import java.awt.RenderingHints;
+
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
+
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -15,6 +26,9 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import javax.swing.UIManager;
+import javax.swing.BorderFactory;
+import javax.swing.ImageIcon;
+
 import cinema.client.transport.AuthClient;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.SignUpRequest;
@@ -31,26 +45,92 @@ public final class SignUpPanel extends JPanel {
     private final JTextField email = new JTextField(26);
     private final JPasswordField password = new JPasswordField(26);
     private final JPasswordField passwordConfirm = new JPasswordField(26);
+    
     private final JButton submitButton = new JButton("가입하기");
-    private final JButton backButton = new JButton("로그인으로 돌아가기");
+    private final JButton backButton = new JButton("로그인으로");
     private final JTextArea message = new JTextArea(3, 26);
-
-    // 가입 폼을 만들고 제출과 로그인 화면으로 돌아가기 동작을 연결합니다.
+    
     SignUpPanel(AuthClient authClient, AuthPanel screens) {
-        super(new BorderLayout());
+        super(new BorderLayout(0, 20));
+        setPreferredSize(new Dimension(900, 650));
+        setBorder(BorderFactory.createEmptyBorder(24, 60, 24, 60));
+        
         this.authClient = authClient;
         this.screens = screens;
-
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.PAGE_AXIS));
+        
         JLabel title = new JLabel("회원가입");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 24f));
-        form.add(title);
-        form.add(Box.createVerticalStrut(12));
-        addField(form, "표시 이름", name);
-        addField(form, "이메일", email);
-        addField(form, "비밀번호", password);
-        addField(form, "비밀번호 확인", passwordConfirm);
+        title.setFont(new Font("Malgun Gothic", Font.BOLD, 24));
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        add(title, BorderLayout.NORTH);
+        
+        // 좌측 현재 상영작 진회색 패널
+        JPanel leftPanel = new JPanel(new BorderLayout());
+        AuthPanel.addPanel(leftPanel, 100); // 100해도 비율있어서 ㄱㅊ
+        leftPanel.setBackground(new Color(24, 33, 49));
+        leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
+        
+        // 좌측 상영작 이미지
+        ImageIcon movieImage = new ImageIcon("sample.jpg");
+        JLabel imageLabel = new JLabel(movieImage);
+        leftPanel.add(imageLabel, BorderLayout.CENTER);
+        
+        String movieName = "듄"; // 임시
+        JLabel currentMovieText = new JLabel("현재 상영작   " + movieName);
+        currentMovieText.setForeground(Color.WHITE);
+        currentMovieText.setHorizontalAlignment(JLabel.CENTER);
+        leftPanel.add(currentMovieText, BorderLayout.SOUTH);
+        
+        
+        // 우측 회원가입 패널
+        JPanel rightPanel = new JPanel(new GridBagLayout());
+        AuthPanel.addPanel(rightPanel, 100);
+        rightPanel.setPreferredSize(new Dimension(0, 0));
+        
+        // -> 회원가입 패널 안에 정보 기입 칸들
+        JPanel signUpInput = new JPanel();
+        signUpInput.setLayout(new BoxLayout(signUpInput, BoxLayout.PAGE_AXIS));
+        signUpInput.setBackground(Color.WHITE);
+
+        AuthPanel.addField(signUpInput, "이름", name);
+        AuthPanel.addField(signUpInput, "이메일", email);
+		AuthPanel.addField(signUpInput, "비밀번호", password);
+		AuthPanel.addField(signUpInput, "비밀번호 확인", passwordConfirm);
+		
+		// 가입하기 버튼
+		submitButton.setBackground(new Color(184, 37, 62));
+		submitButton.setForeground(Color.WHITE);
+		AuthPanel.addButton(signUpInput, submitButton);
+		
+		// 로그인으로 버튼
+		signUpInput.add(Box.createVerticalGlue());
+		AuthPanel.addButton(signUpInput, backButton);
+		backButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
+		
+		rightPanel.add(signUpInput);
+		
+		// 4. 4 : 6 비율을 유지하는 중앙 분할 컨테이너 (CENTER)
+        JPanel splitPanel = new JPanel(new GridBagLayout());
+        splitPanel.setOpaque(false);
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridy = 0;
+        gbc.weighty = 1.0; // 세로 100% 채우기
+        gbc.fill = GridBagConstraints.BOTH; // 가로·세로 공간 꽉 채우기
+
+        // 왼쪽 패널
+        gbc.gridx = 0;
+        gbc.weightx = 0.4;
+        gbc.insets = new Insets(0, 0, 0, 10); // 오른쪽 패널과의 간격
+        splitPanel.add(leftPanel, gbc);
+
+        // 오른쪽 패널
+        gbc.gridx = 1;
+        gbc.weightx = 0.6;
+        gbc.insets = new Insets(0, 10, 0, 0); // 왼쪽 패널과의 간격
+        splitPanel.add(rightPanel, gbc);
+
+        add(splitPanel, BorderLayout.CENTER);
+		
+        
         message.setEditable(false);
         message.setFocusable(false);
         message.setOpaque(false);
@@ -59,14 +139,8 @@ public final class SignUpPanel extends JPanel {
         message.setFont(UIManager.getFont("Label.font"));
         message.setAlignmentX(LEFT_ALIGNMENT);
         message.getAccessibleContext().setAccessibleName("회원가입 안내");
-        form.add(message);
-
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
-        buttons.setAlignmentX(LEFT_ALIGNMENT);
-        buttons.add(backButton);
-        buttons.add(submitButton);
-        form.add(buttons);
-        add(form, BorderLayout.NORTH);
+        signUpInput.add(message);
+        
 
         submitButton.addActionListener(event -> submit());
         passwordConfirm.addActionListener(event -> submit());
@@ -94,11 +168,11 @@ public final class SignUpPanel extends JPanel {
 
         // 빈칸과 비밀번호 확인은 화면에서 먼저 검사합니다.
         if (enteredName.isEmpty() || address.isEmpty() || enteredPassword.isEmpty()) {
-            message.setText("표시 이름, 이메일, 비밀번호를 모두 입력해 주세요.");
+            message.setText("이름, 이메일, 비밀번호를 모두 입력해 주세요.");
             return;
         }
         if (!passwordMatches) {
-            message.setText("비밀번호와 비밀번호 확인이 일치하지 않아요.");
+            message.setText("비밀번호와 비밀번호 확인이 일치하지 않습니다.");
             passwordConfirm.requestFocusInWindow();
             return;
         }
@@ -170,14 +244,6 @@ public final class SignUpPanel extends JPanel {
         password.setEditable(!busy);
         passwordConfirm.setEditable(!busy);
     }
-
-    // 입력칸의 이름과 값을 쓰는 칸을 함께 폼에 추가합니다.
-    private void addField(JPanel form, String title, JTextField field) {
-        JLabel label = new JLabel(title);
-        label.setLabelFor(field);
-        field.setAlignmentX(LEFT_ALIGNMENT);
-        form.add(label);
-        form.add(field);
-        form.add(Box.createVerticalStrut(8));
-    }
+    
+    
 }
