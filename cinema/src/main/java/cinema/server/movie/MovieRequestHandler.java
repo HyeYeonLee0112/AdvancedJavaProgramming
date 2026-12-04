@@ -9,10 +9,13 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
+import java.time.Duration;
 
 // 영화 요청을 확인하고 DB 조회 결과나 실패 이유를 소켓으로 보냄.
 public final class MovieRequestHandler {
     private final MovieDao movies = new MovieDao();
+    // 시연용 5분 동안 상세 성공 결과를 공유함. 목록은 계속 직접 조회함.
+    private final MovieDetailCache details = new MovieDetailCache(movies::getMovie, Duration.ofMinutes(5));
 
     // DB 조회를 완료한 뒤 목록 응답의 성공 여부와 데이터 또는 오류를 기록함.
     public void listMovies(DataOutputStream output) throws IOException {
@@ -43,7 +46,7 @@ public final class MovieRequestHandler {
 
         MovieDetail movie;
         try {
-            movie = movies.getMovie(movieId).orElse(null);
+            movie = details.get(movieId).orElse(null);
         } catch (SQLException | IllegalStateException error) {
             System.err.println("영화 상세를 조회하지 못했습니다.");
             writeFailure(output, MovieErrorCode.SERVER_ERROR);
