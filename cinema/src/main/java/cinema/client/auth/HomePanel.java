@@ -1,4 +1,4 @@
-package cinema.client.home;
+package cinema.client.auth;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;

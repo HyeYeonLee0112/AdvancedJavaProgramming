@@ -18,8 +18,8 @@ import javax.swing.SwingUtilities;
 import com.formdev.flatlaf.FlatLightLaf;
 
 import cinema.client.auth.AuthPanel;
-import cinema.client.home.HomePanel;
-import cinema.client.home.NavBarPanel;
+import cinema.client.auth.HomePanel;
+import cinema.client.auth.NavBarPanel;
 import cinema.client.transport.AuthClient;
 import cinema.client.transport.SocketAuthClient;
 
