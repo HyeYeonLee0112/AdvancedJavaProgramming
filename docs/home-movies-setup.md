@@ -188,66 +188,16 @@ public interface MovieClient {
 
 ### 2-1. 테이블과 영화 5편 넣기
 
-**만들기** `cinema/db/movies.sql`
+Workbench에서 로컬 DB 관리자 연결을 열고 **SCHEMAS → cinema**를 선택한 다음 [movies.sql](../cinema/db/movies.sql) 전체를 실행합니다. 영화 조회 서버를 실행하기 전에 이 단계를 완료합니다.
 
-**이 파일이 하는 일** MySQL에 영화 정보를 저장할 테이블을 만들고, 시안의 영화 다섯 편을 입력합니다. 같은 파일을 다시 실행하면 해당 영화의 정보가 갱신됩니다.
+처음 실행하면 영화 테이블과 시연 영화 5편을 만듭니다. 이전 버전으로 만든 테이블이 있으면 `audience_count`와 `score` 중 없는 열만 추가합니다. 이미 등록한 영화 정보와 입력된 정렬값은 보존하며, 시연용 정렬값은 비어 있을 때만 채웁니다.
 
-Workbench에서 로컬 DB 관리자 연결을 열고 **SCHEMAS → cinema**를 선택한 다음 아래 SQL을 실행합니다. 기존 앱 계정 `cinema_app`은 Java 서버의 조회에 사용합니다. 실행 후 이 파일로 저장해 팀원도 같은 데이터를 넣을 수 있게 합니다.
+`is_showing`은 목록에 포함할지 결정하는 값입니다. 화면의 기본순은 영화 ID 오름차순이며, 시연 영화 ID는 1~5입니다.
 
-```sql
--- 영화 테이블을 만들고 화면 확인에 쓸 영화 다섯 편을 저장함.
-CREATE TABLE IF NOT EXISTS movies (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    title VARCHAR(160) NOT NULL,
-    english_title VARCHAR(160) NOT NULL DEFAULT '',
-    search_alias VARCHAR(160) NOT NULL DEFAULT '',
-    genre VARCHAR(40) NOT NULL,
-    rating VARCHAR(30) NOT NULL,
-    runtime_minutes SMALLINT UNSIGNED NOT NULL,
-    poster_ref VARCHAR(255) NOT NULL DEFAULT '',
-    synopsis VARCHAR(1500) NOT NULL,
-    release_date DATE NOT NULL,
-    is_rerelease BOOLEAN NOT NULL DEFAULT FALSE,
-    official_url VARCHAR(512) NOT NULL DEFAULT '',
-    backdrop_ref VARCHAR(255) NOT NULL DEFAULT '',
-    is_showing BOOLEAN NOT NULL DEFAULT TRUE,
-    PRIMARY KEY (id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
-
-INSERT INTO movies (
-    id, title, english_title, search_alias, genre, rating, runtime_minutes, poster_ref,
-    synopsis, release_date, is_rerelease, official_url, backdrop_ref, is_showing
-) VALUES
-    (1, '듄', 'DUNE', '', 'SF', '12세 이상', 155, '/movies/dune.jpg', '사막 행성 아라키스로 향한 폴 아트레이데스가 거대한 권력 다툼과 자신의 운명에 맞서는 SF 영화입니다.', '2026-11-11', TRUE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/84945', '/movies/dune-hero.jpg', TRUE),
-    (2, '극장판 치이카와: 인어 섬의 비밀', '', 'CHIIKAWA', '애니메이션', '전체 관람가', 99, '/movies/chiikawa.jpg', '수상한 초대장을 받은 치이카와와 친구들이 낯선 섬으로 향하며 벌어지는 모험을 그린 애니메이션입니다.', '2026-09-30', FALSE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/30001367', '', TRUE),
-    (3, '폴2: 데드포인트', 'FALL 2: DEADPOINT', '', '스릴러', '15세 이상', 98, '/movies/fall2.jpg', '해발 3,300미터의 위험한 산을 배경으로, 극한의 높이에서 살아남으려는 인물들의 사투를 그린 스릴러입니다.', '2026-11-11', FALSE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/30001322', '', TRUE),
-    (4, '최종면접', '', '', '미스터리', '15세 이상', 107, '/movies/final-interview.jpg', '한 명의 합격자를 가려야 하는 최종면접에서 지원자들의 숨겨진 비밀이 드러나는 미스터리 영화입니다.', '2026-11-04', FALSE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/30001550', '', TRUE),
-    (5, '라라랜드', 'LA LA LAND', '', '뮤지컬', '12세 이상', 128, '/movies/lalaland.jpg', '재즈 연주자 세바스찬과 배우 지망생 미아가 서로의 꿈과 사랑을 함께 그려 가는 뮤지컬 영화입니다.', '2026-11-11', TRUE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/79273', '', TRUE)
-AS seed
-ON DUPLICATE KEY UPDATE
-    title = seed.title,
-    english_title = seed.english_title,
-    search_alias = seed.search_alias,
-    genre = seed.genre,
-    rating = seed.rating,
-    runtime_minutes = seed.runtime_minutes,
-    poster_ref = seed.poster_ref,
-    synopsis = seed.synopsis,
-    release_date = seed.release_date,
-    is_rerelease = seed.is_rerelease,
-    official_url = seed.official_url,
-    backdrop_ref = seed.backdrop_ref,
-    is_showing = seed.is_showing;
-```
-
-`is_showing`은 목록에 포함할지 결정하는 값입니다. 화면의 기본순은 영화 ID 오름차순입니다. 예제의 영화 ID는 1~5로 고정돼 있고, 같은 SQL을 다시 실행하면 그 ID의 시연 데이터를 갱신합니다.
-
-이전 SQL로 테이블을 만든 경우 `SHOW COLUMNS FROM cinema.movies LIKE 'display_order';`로 열이 있는지 확인합니다. 결과가 있으면 `ALTER TABLE cinema.movies DROP COLUMN display_order;`를 한 번 실행한 뒤 새 SQL을 실행합니다.
-
-**확인** SQL을 두 번 실행하고 아래 조회에서 **듄 → 극장판 치이카와: 인어 섬의 비밀 → 폴2: 데드포인트 → 최종면접 → 라라랜드**가 한 번씩 나오는지 확인합니다.
+**확인** 초기 데이터만 있는 DB에서 SQL을 두 번 실행한 뒤 아래 조회 결과에 영화 다섯 편이 한 번씩 나오고, 누적 관객 수와 평점 열을 읽을 수 있는지 확인합니다.
 
 ```sql
-SELECT id, title
+SELECT id, title, audience_count, score
 FROM cinema.movies
 WHERE is_showing = TRUE
 ORDER BY id ASC;

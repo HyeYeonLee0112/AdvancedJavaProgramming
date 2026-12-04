@@ -76,6 +76,7 @@ public final class ServerMain {
                 case "LOGIN" -> authHandler.login(input, output);
                 case MovieProtocol.LIST_MOVIES -> movieHandler.listMovies(output);
                 case MovieProtocol.GET_MOVIE -> movieHandler.getMovie(input, output);
+                case MovieProtocol.LIST_SHOWTIMES -> movieHandler.listShowtimes(input, output);
                 default -> {
                     output.writeBoolean(false);
                     output.writeUTF(AuthErrorCode.INVALID_INPUT.name());
