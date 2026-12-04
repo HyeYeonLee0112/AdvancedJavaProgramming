@@ -1,4 +1,4 @@
--- 영화 테이블을 만들고 화면 확인에 쓸 영화 다섯 편을 저장함.
+-- 영화 테이블을 준비하고 없는 시연 데이터와 정렬값을 채움
 CREATE TABLE IF NOT EXISTS movies (
     id BIGINT NOT NULL AUTO_INCREMENT,
     title VARCHAR(160) NOT NULL,
@@ -19,6 +19,24 @@ CREATE TABLE IF NOT EXISTS movies (
     PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+-- 이전 스키마에는 누적 관객 수나 평점 열이 없을 수 있어 빠진 열만 추가함
+SET @missing_movie_columns = CONCAT_WS(', ',
+    IF(EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'movies' AND COLUMN_NAME = 'audience_count'
+    ), NULL, 'ADD COLUMN audience_count BIGINT NULL'),
+    IF(EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'movies' AND COLUMN_NAME = 'score'
+    ), NULL, 'ADD COLUMN score DECIMAL(4,2) NULL')
+);
+SET @movie_upgrade_sql = IF(@missing_movie_columns = '', 'DO 0',
+    CONCAT('ALTER TABLE movies ', @missing_movie_columns));
+PREPARE movie_upgrade FROM @movie_upgrade_sql;
+EXECUTE movie_upgrade;
+DEALLOCATE PREPARE movie_upgrade;
+
+-- 기존 영화가 있으면 제목과 줄거리 등 이미 저장한 정보를 유지함
 INSERT INTO movies (
     id, title, english_title, search_alias, genre, rating, runtime_minutes, poster_ref,
     synopsis, release_date, is_rerelease, official_url, backdrop_ref, is_showing
@@ -28,22 +46,9 @@ INSERT INTO movies (
     (3, '폴2: 데드포인트', 'FALL 2: DEADPOINT', '', '스릴러', '15세 이상', 98, '/movies/fall2.jpg', '해발 3,300미터의 위험한 산을 배경으로, 극한의 높이에서 살아남으려는 인물들의 사투를 그린 스릴러입니다.', '2026-11-11', FALSE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/30001322', '', TRUE),
     (4, '최종면접', '', '', '미스터리', '15세 이상', 107, '/movies/final-interview.jpg', '한 명의 합격자를 가려야 하는 최종면접에서 지원자들의 숨겨진 비밀이 드러나는 미스터리 영화입니다.', '2026-11-04', FALSE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/30001550', '', TRUE),
     (5, '라라랜드', 'LA LA LAND', '', '뮤지컬', '12세 이상', 128, '/movies/lalaland.jpg', '재즈 연주자 세바스찬과 배우 지망생 미아가 서로의 꿈과 사랑을 함께 그려 가는 뮤지컬 영화입니다.', '2026-11-11', TRUE, 'https://cgv.co.kr/cnm/cgvChart/movieChart/79273', '', TRUE)
-AS seed
-ON DUPLICATE KEY UPDATE
-    title = seed.title,
-    english_title = seed.english_title,
-    search_alias = seed.search_alias,
-    genre = seed.genre,
-    rating = seed.rating,
-    runtime_minutes = seed.runtime_minutes,
-    poster_ref = seed.poster_ref,
-    synopsis = seed.synopsis,
-    release_date = seed.release_date,
-    is_rerelease = seed.is_rerelease,
-    official_url = seed.official_url,
-    backdrop_ref = seed.backdrop_ref,
-    is_showing = seed.is_showing;
-    
+ON DUPLICATE KEY UPDATE id = movies.id;
+
+-- 시연용 정렬값은 비어 있는 경우에만 채움
 UPDATE movies
 SET audience_count = COALESCE(audience_count, CASE id
         WHEN 1 THEN 150000 WHEN 2 THEN 80000 WHEN 3 THEN 80000 WHEN 5 THEN 95000 END),
