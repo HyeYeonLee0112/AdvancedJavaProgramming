@@ -5,6 +5,9 @@ import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.ShowtimeListResult;
+import cinema.dto.movie.ShowtimeQuery;
+import cinema.dto.movie.ShowtimeSummary;
 import cinema.protocol.MovieProtocol;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -103,5 +106,50 @@ public final class SocketMovieClient implements MovieClient {
     // 상세 정보를 받지 못한 이유를 결과에 담음.
     private static MovieDetailResult detailFailure(MovieErrorCode error) {
         return new MovieDetailResult(false, null, error);
+    }
+
+    // 서버에서 받은 순서대로 회차를 담아 화면에 전달함
+    @Override
+    public ShowtimeListResult listShowtimes(ShowtimeQuery query) {
+        // 관람일이나 영화 번호가 유효하지 않으면 서버를 호출하기 전에 실패를 반환함
+        boolean isInvalidQuery = query == null || !query.isValid();
+        if (isInvalidQuery) {
+            return showtimeFailure(MovieErrorCode.INVALID_INPUT);
+        }
+
+        try (Socket socket = new Socket()) {
+            connect(socket);
+            DataOutputStream output = new DataOutputStream(socket.getOutputStream());
+            output.writeUTF(MovieProtocol.LIST_SHOWTIMES);
+            MovieProtocol.writeShowtimeQuery(output, query);
+            output.flush();
+
+            DataInputStream input = new DataInputStream(socket.getInputStream());
+            boolean success = input.readBoolean();
+            if (!success) {
+                return showtimeFailure(MovieErrorCode.valueOf(input.readUTF()));
+            }
+            int count = input.readInt();
+            boolean isInvalidCount = count < 0;
+            if (isInvalidCount) {
+                return showtimeFailure(MovieErrorCode.SERVER_ERROR);
+            }
+            List<ShowtimeSummary> rows = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                rows.add(MovieProtocol.readShowtime(input));
+            }
+            return new ShowtimeListResult(true, rows, null);
+        } catch (SocketTimeoutException timeout) {
+            return showtimeFailure(MovieErrorCode.REQUEST_TIMEOUT);
+        } catch (IOException error) {
+            return showtimeFailure(MovieErrorCode.NETWORK_ERROR);
+        } catch (IllegalArgumentException | DateTimeException error) {
+            return showtimeFailure(MovieErrorCode.SERVER_ERROR);
+        }
+    }
+
+    // 실패 이유와 빈 회차 목록을 화면에 전달함
+    private static ShowtimeListResult showtimeFailure(MovieErrorCode error) {
+        return new ShowtimeListResult(false, List.of(), error);
     }
 }
