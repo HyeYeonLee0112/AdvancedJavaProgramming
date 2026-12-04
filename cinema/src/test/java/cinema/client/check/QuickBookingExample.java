@@ -340,11 +340,13 @@ public final class QuickBookingExample extends JPanel {
     private void loadMovieDetail(long movieId, JButton source) {
         source.setEnabled(false);
         new SwingWorker<MovieDetailResult, Void>() {
+            // 작업 스레드에서 영화 번호로 상세 API를 호출함
             @Override
             protected MovieDetailResult doInBackground() {
                 return movieClient.getMovie(movieId);
             }
 
+            // Swing 화면에 상세 정보나 오류를 표시하고 상세 버튼을 다시 활성화함
             @Override
             protected void done() {
                 try {
