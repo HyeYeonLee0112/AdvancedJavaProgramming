@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS movies (
     official_url VARCHAR(512) NOT NULL DEFAULT '',
     backdrop_ref VARCHAR(255) NOT NULL DEFAULT '',
     is_showing BOOLEAN NOT NULL DEFAULT TRUE,
+    audience_count BIGINT NULL,
+    score DECIMAL(4,2) NULL,
     PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
@@ -41,3 +43,13 @@ ON DUPLICATE KEY UPDATE
     official_url = seed.official_url,
     backdrop_ref = seed.backdrop_ref,
     is_showing = seed.is_showing;
+    
+UPDATE movies
+SET audience_count = COALESCE(audience_count, CASE id
+        WHEN 1 THEN 150000 WHEN 2 THEN 80000 WHEN 3 THEN 80000 WHEN 5 THEN 95000 END),
+    score = COALESCE(score, CASE id
+        WHEN 1 THEN 8.50 WHEN 2 THEN 9.00 WHEN 3 THEN 7.50 WHEN 5 THEN 9.00 END)
+WHERE id IN (1, 2, 3, 5);
+
+SELECT id, title, release_date, is_rerelease, audience_count, score
+FROM movies WHERE is_showing = TRUE ORDER BY id;
