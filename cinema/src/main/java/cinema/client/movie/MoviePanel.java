@@ -1,4 +1,4 @@
-package cinema.client.auth;
+package cinema.client.movie;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -14,6 +14,7 @@ import java.awt.event.ComponentEvent;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -82,10 +83,11 @@ public class MoviePanel extends JPanel {
     private JPanel gridContainer;
     private int availableGridWidth = 0;
     private int currentGridColumns = 5;
+    private Timer resizeTimer;
     private static final int MAX_CARD_WIDTH = 240;
     private static final int CARD_GAP = 20;
 
-    // 기본 더미 데이터 실행용 생성자 (당장 오류 없이 테스트 가능)
+    // 기본 더미 데이터 실행용 생성자
     public MoviePanel(Consumer<MovieItem> onBookMovie) {
         this.detailFetcher = null;
         this.onBookMovie = onBookMovie;
@@ -228,15 +230,19 @@ public class MoviePanel extends JPanel {
         scrollPane.getVerticalScrollBar().setUnitIncrement(16);
         scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scrollPane.setAlignmentX(Component.LEFT_ALIGNMENT);
-        // 창 크기가 바뀌면 포스터 크기도 다시 계산
+        // 창 크기 변경이 잠시 멈춘 뒤 레이아웃 갱신
+        resizeTimer = new Timer(80, e -> {
+            updateResponsiveGrid(
+                    scrollPane.getViewport().getWidth()
+            );
+        });
+
+        resizeTimer.setRepeats(false);
+
         scrollPane.getViewport().addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                SwingUtilities.invokeLater(() -> {
-                    updateResponsiveGrid(
-                            scrollPane.getViewport().getWidth()
-                    );
-                });
+                resizeTimer.restart();
             }
         });
 
@@ -412,18 +418,31 @@ public class MoviePanel extends JPanel {
             return;
         }
 
-        currentGridColumns = (width <= 700) ? 2 : 5;
+        int newColumns = (width <= 700) ? 2 : 5;
 
         int maxGridWidth =
-                currentGridColumns * MAX_CARD_WIDTH
-                + (currentGridColumns - 1) * CARD_GAP
+                newColumns * MAX_CARD_WIDTH
+                + (newColumns - 1) * CARD_GAP
                 + 4;
 
-        availableGridWidth = Math.min(width, maxGridWidth);
+        int newGridWidth = Math.min(width, maxGridWidth);
 
-        gridContainer.setLayout(
-                new GridLayout(0, currentGridColumns, CARD_GAP, 24)
-        );
+        // 실제 레이아웃에 변화가 없다면 다시 계산하지 않음
+        if (currentGridColumns == newColumns
+                && availableGridWidth == newGridWidth) {
+            return;
+        }
+
+        boolean columnsChanged = currentGridColumns != newColumns;
+
+        currentGridColumns = newColumns;
+        availableGridWidth = newGridWidth;
+
+        if (columnsChanged) {
+            gridContainer.setLayout(
+                    new GridLayout(0, currentGridColumns, CARD_GAP, 24)
+            );
+        }
 
         updatePosterSizes();
 
@@ -469,20 +488,27 @@ public class MoviePanel extends JPanel {
                     / icon.getIconWidth()
             );
 
-            posterPanel.setPreferredSize(
-                    new Dimension(posterWidth, posterHeight)
-            );
+            Dimension newPosterSize =
+                    new Dimension(posterWidth, posterHeight);
+
+            if (!newPosterSize.equals(posterPanel.getPreferredSize())) {
+                posterPanel.setPreferredSize(newPosterSize);
+            }
         }
 
-        // 이전에 지정한 크기를 초기화하고 새 크기로 다시 계산
-        gridContainer.setPreferredSize(null);
+        // 실제 레이아웃 기준으로 자연 높이 계산
+        Dimension naturalSize =
+                gridContainer.getLayout().preferredLayoutSize(gridContainer);
 
-        Dimension naturalSize = gridContainer.getPreferredSize();
-
-        // 최대 너비를 제한해 카드 5개를 가운데에 모음
-        gridContainer.setPreferredSize(
-                new Dimension(availableGridWidth, naturalSize.height)
+        // 그리드 크기가 달라졌을 때만 갱신
+        Dimension newGridSize = new Dimension(
+                availableGridWidth,
+                naturalSize.height
         );
+
+        if (!newGridSize.equals(gridContainer.getPreferredSize())) {
+            gridContainer.setPreferredSize(newGridSize);
+        }
     }
     
     private ImageIcon loadPosterIcon(String posterPath) {
@@ -500,7 +526,7 @@ public class MoviePanel extends JPanel {
         return new ImageIcon(imageUrl);
     }
 
-    private JPanel createMovieCard(MovieItem movie, String currentSort) {
+    public JPanel createMovieCard(MovieItem movie, String currentSort) {
         RoundedPanel card = new RoundedPanel(14, Color.WHITE);
         card.setLayout(new BorderLayout());
         card.setBorder(BorderFactory.createCompoundBorder(

@@ -1,34 +1,61 @@
 package cinema.client.home;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dialog;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Image;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.Window;
 import java.awt.geom.RoundRectangle2D;
-import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.net.URL;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import cinema.dto.movie.MovieSummary;
-import cinema.dto.movie.MovieDetail;
-import cinema.dto.movie.MovieListResult;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.ImageIcon;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
+
 import cinema.client.auth.UI;
-import cinema.client.transport.MovieClient;
-import java.net.URL;
+import cinema.dto.movie.MovieDetail;
+import cinema.dto.movie.MovieSummary;
 
 public class HomePanel extends JPanel {
     private final List<MovieSummary> movies = new ArrayList<>();
     private final Consumer<MovieSummary> onBookMovie;
     private final Runnable onNavigateToAllMovies;
+    private final Function<MovieSummary, MovieDetail> detailFetcher;
 
     private HeroBannerPanel heroBanner;
 
     public HomePanel(
             List<MovieSummary> movies,
+            Function<MovieSummary, MovieDetail> detailFetcher,
             Consumer<MovieSummary> onBookMovie,
             Runnable onNavigateToAllMovies
     ) {
@@ -36,15 +63,12 @@ public class HomePanel extends JPanel {
             this.movies.addAll(movies);
         }
 
+        this.detailFetcher = detailFetcher;
         this.onBookMovie = onBookMovie;
         this.onNavigateToAllMovies = onNavigateToAllMovies;
 
         createPanel();
     }
-    
-    // long movieId, String title, String englishTitle, String searchAlias,
-    // String genre, String rating, int runtimeMinutes, String posterRef,
-    // LocalDate releaseDate, boolean rerelease, Long audienceCount, BigDecimal score
     
     private void createPanel() {
     	setLayout(new BorderLayout());
@@ -158,14 +182,15 @@ public class HomePanel extends JPanel {
         header.setOpaque(false);
 
         JLabel sectionTitle = new JLabel("현재 상영작");
-        sectionTitle.setFont(new Font("Malgun Gothic", Font.BOLD, 18));
+        sectionTitle.setFont(new Font("맑은 고딕", Font.BOLD, 18));
         sectionTitle.setForeground(UI.COLOR_TEXT_MAIN);
 
         JButton allMoviesBtn = new JButton("전체 영화");
-        allMoviesBtn.setFont(new Font("Malgun Gothic", Font.PLAIN, 12));
+        allMoviesBtn.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
         allMoviesBtn.setBackground(Color.WHITE);
         allMoviesBtn.setFocusPainted(false);
         allMoviesBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+
         allMoviesBtn.addActionListener(e -> {
             if (onNavigateToAllMovies != null) {
                 onNavigateToAllMovies.run();
@@ -174,36 +199,46 @@ public class HomePanel extends JPanel {
 
         header.add(sectionTitle, BorderLayout.WEST);
         header.add(allMoviesBtn, BorderLayout.EAST);
+
         section.add(header, BorderLayout.NORTH);
 
-        JPanel cardsGrid = new JPanel(new GridLayout(1, 5, 16, 0));
+        JPanel cardsGrid = new JPanel(new GridLayout(1, 5, 20, 0));
         cardsGrid.setOpaque(false);
 
-        // 홈의 상영작 카드는 기본순 상위 5편을 표시
-        List<MovieSummary> topMovies = movies.stream().limit(5).collect(Collectors.toList());
-        for (MovieSummary m : topMovies) {
-            cardsGrid.add(createMovieCard(m));
+        List<MovieSummary> topMovies = movies.stream()
+                .limit(5)
+                .collect(Collectors.toList());
+
+        for (MovieSummary movie : topMovies) {
+            cardsGrid.add(createMovieCard(movie));
         }
 
         section.add(cardsGrid, BorderLayout.CENTER);
+
         return section;
     }
 
     private JPanel createMovieCard(MovieSummary movie) {
-        RoundedPanel card = new RoundedPanel(12, Color.WHITE);
+        RoundedPanel card = new RoundedPanel(14, Color.WHITE);
         card.setLayout(new BorderLayout());
-        card.setBorder(new EmptyBorder(10, 10, 12, 10));
 
-        URL posterUrl = getClass().getResource(movie.posterRef());
+        card.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(new Color(224, 227, 234), 1, true),
+                new EmptyBorder(0, 0, 14, 0)
+        ));
 
-        ImageIcon icon = posterUrl != null
+        // 포스터 이미지
+        URL posterUrl = movie.posterRef() == null
+                ? null
+                : getClass().getResource(movie.posterRef());
+
+        ImageIcon posterIcon = posterUrl != null
                 ? new ImageIcon(posterUrl)
                 : new ImageIcon();
 
-        Image posterImg = icon.getImage();
-
-        JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)) {
-
+        JPanel posterPanel = new JPanel(
+                new FlowLayout(FlowLayout.LEFT, 10, 10)
+        ) {
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
@@ -211,30 +246,51 @@ public class HomePanel extends JPanel {
                 Graphics2D g2 = (Graphics2D) g.create();
 
                 g2.setRenderingHint(
-                    RenderingHints.KEY_ANTIALIASING,
-                    RenderingHints.VALUE_ANTIALIAS_ON
+                        RenderingHints.KEY_ANTIALIASING,
+                        RenderingHints.VALUE_ANTIALIAS_ON
                 );
 
                 g2.setRenderingHint(
-                    RenderingHints.KEY_INTERPOLATION,
-                    RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                        RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BILINEAR
                 );
 
                 Shape clip = new RoundRectangle2D.Double(
-                    0, 0, getWidth(), getHeight(), 8, 8
+                        0, 0, getWidth(), getHeight(), 14, 14
                 );
 
-                g2.setClip(clip);
+                g2.clip(clip);
 
-                // 배경색
-                g2.setColor(new Color(220, 224, 230));
-                g2.fillRect(0, 0, getWidth(), getHeight());
+                if (posterIcon.getIconWidth() > 0) {
+                    Image image = posterIcon.getImage();
 
-                // 이미지가 존재할 때만 그리기
-                if (icon.getIconWidth() > 0 && icon.getIconHeight() > 0) {
-                	UI.drawImageContain(
-                		    g2, posterImg, getWidth(), getHeight()
-                	);
+                    int imageWidth = posterIcon.getIconWidth();
+                    int imageHeight = posterIcon.getIconHeight();
+
+                    double scale = Math.min(
+                            (double) getWidth() / imageWidth,
+                            (double) getHeight() / imageHeight
+                    );
+
+                    int drawWidth = (int) (imageWidth * scale);
+                    int drawHeight = (int) (imageHeight * scale);
+
+                    int x = (getWidth() - drawWidth) / 2;
+                    int y = (getHeight() - drawHeight) / 2;
+
+                    g2.drawImage(
+                            image,
+                            x, y,
+                            drawWidth, drawHeight,
+                            null
+                    );
+                } else {
+                    g2.setColor(new Color(45, 52, 64));
+                    g2.fillRect(0, 0, getWidth(), getHeight());
+
+                    g2.setColor(Color.WHITE);
+                    g2.setFont(new Font("맑은 고딕", Font.BOLD, 14));
+                    g2.drawString(movie.title(), 14, getHeight() / 2);
                 }
 
                 g2.dispose();
@@ -242,46 +298,100 @@ public class HomePanel extends JPanel {
         };
 
         posterPanel.setOpaque(false);
-        posterPanel.setPreferredSize(new Dimension(0, 230));
+        posterPanel.setPreferredSize(new Dimension(220, 330));
 
-        JLabel ageBadge = new JLabel(movie.rating());
-        ageBadge.setOpaque(true);
-        ageBadge.setBackground(new Color(30, 35, 45, 210));
-        ageBadge.setForeground(Color.WHITE);
-        ageBadge.setFont(new Font("Malgun Gothic", Font.BOLD, 11));
-        ageBadge.setBorder(new EmptyBorder(3, 7, 3, 7));
-        posterPanel.add(ageBadge);
+        // 관람등급 배지
+        RoundedPanel badge = new RoundedPanel(
+                6,
+                new Color(25, 28, 36, 210)
+        );
 
+        badge.setLayout(new GridBagLayout());
+        badge.setBorder(new EmptyBorder(3, 8, 3, 8));
+
+        JLabel badgeText = new JLabel(movie.rating());
+        badgeText.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+        badgeText.setForeground(Color.WHITE);
+
+        badge.add(badgeText);
+        posterPanel.add(badge);
+
+        // 영화 정보
         JPanel infoPanel = new JPanel();
         infoPanel.setLayout(new BoxLayout(infoPanel, BoxLayout.Y_AXIS));
         infoPanel.setOpaque(false);
-        infoPanel.setBorder(new EmptyBorder(10, 2, 10, 2));
+        infoPanel.setBorder(new EmptyBorder(12, 14, 10, 14));
 
-        JLabel titleLabel = new JLabel("<html><div style='width:145px;'>" + movie.title() + "</div></html>");
-        titleLabel.setFont(new Font("Malgun Gothic", Font.BOLD, 13));
+        JLabel titleLabel = new JLabel(
+                "<html><div style='width:165px;'>"
+                        + movie.title()
+                        + "</div></html>"
+        );
+
+        titleLabel.setFont(new Font("맑은 고딕", Font.BOLD, 15));
         titleLabel.setForeground(UI.COLOR_TEXT_MAIN);
         titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        titleLabel.setPreferredSize(new Dimension(190, 42));
+        titleLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        titleLabel.setVerticalAlignment(SwingConstants.TOP);
 
-        JLabel metaLabel = new JLabel(movie.genre() + " / " + movie.runtimeMinutes() + "분");
-        metaLabel.setFont(new Font("Malgun Gothic", Font.PLAIN, 11));
-        metaLabel.setForeground(UI.COLOR_TEXT_SUB);
-        metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel genreRuntimeLabel = new JLabel(
+                movie.genre() + " · " + movie.runtimeMinutes() + "분"
+        );
+
+        genreRuntimeLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        genreRuntimeLabel.setForeground(UI.COLOR_TEXT_SUB);
+        genreRuntimeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         infoPanel.add(titleLabel);
-        infoPanel.add(Box.createVerticalStrut(4));
-        infoPanel.add(metaLabel);
+        infoPanel.add(Box.createVerticalStrut(6));
+        infoPanel.add(genreRuntimeLabel);
 
-        JButton bookBtn = new JButton("예매");
-        bookBtn.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
-        bookBtn.setForeground(UI.COLOR_TEXT_MAIN);
-        bookBtn.setBackground(new Color(248, 249, 250));
-        bookBtn.setFocusPainted(false);
-        bookBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        // 상세정보 / 예매 버튼
+        JPanel btnPanel = new JPanel(new GridLayout(1, 2, 8, 0));
+        btnPanel.setOpaque(false);
+        btnPanel.setBorder(new EmptyBorder(4, 14, 0, 14));
+
+        JButton detailBtn = createCardButton(
+                "상세정보",
+                Color.WHITE,
+                UI.COLOR_TEXT_MAIN,
+                new Color(224, 227, 234)
+        );
+
+        detailBtn.addActionListener(e -> {
+            String synopsis = "";
+
+            if (detailFetcher != null) {
+                MovieDetail detail = detailFetcher.apply(movie);
+
+                if (detail != null) {
+                    synopsis = detail.synopsis();
+                }
+            }
+
+            showHeroDetailDialog(movie, synopsis);
+        });
+
+        JButton bookBtn = createCardButton(
+                "예매",
+                UI.COLOR_PRIMARY,
+                Color.WHITE,
+                UI.COLOR_PRIMARY
+        );
+
         bookBtn.addActionListener(e -> triggerBookMovie(movie));
 
+        btnPanel.add(detailBtn);
+        btnPanel.add(bookBtn);
+
+        JPanel bottomWrapper = new JPanel(new BorderLayout());
+        bottomWrapper.setOpaque(false);
+        bottomWrapper.add(infoPanel, BorderLayout.CENTER);
+        bottomWrapper.add(btnPanel, BorderLayout.SOUTH);
+
         card.add(posterPanel, BorderLayout.NORTH);
-        card.add(infoPanel, BorderLayout.CENTER);
-        card.add(bookBtn, BorderLayout.SOUTH);
+        card.add(bottomWrapper, BorderLayout.CENTER);
 
         return card;
     }
@@ -421,6 +531,24 @@ public class HomePanel extends JPanel {
         btn.setFocusPainted(false);
         btn.setBorder(new EmptyBorder(8, 16, 8, 16));
         btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        return btn;
+    }
+    
+    private JButton createCardButton(
+            String text,
+            Color bg,
+            Color fg,
+            Color borderColor
+    ) {
+        JButton btn = new JButton(text);
+        btn.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        btn.setBackground(bg);
+        btn.setForeground(fg);
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.setPreferredSize(new Dimension(80, 34));
+        btn.setBorder(new LineBorder(borderColor, 1, true));
+
         return btn;
     }
 

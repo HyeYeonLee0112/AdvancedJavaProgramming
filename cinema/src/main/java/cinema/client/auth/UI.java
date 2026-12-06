@@ -2,21 +2,24 @@ package cinema.client.auth;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.GridBagLayout;
 import java.awt.Graphics2D;
+import java.awt.GridBagLayout;
 import java.awt.Image;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.border.LineBorder;
 
 
-public class UI extends JPanel {
+public class UI {
 	public static final Color COLOR_BG = new Color(244, 246, 249);
 	public static final Color COLOR_PRIMARY = new Color(220, 53, 69);
 	public static final Color COLOR_RED_BTN = new Color(184, 37, 62); // 빨간색, 버튼 색
@@ -27,6 +30,7 @@ public class UI extends JPanel {
 	public static final Color COLOR_SELECTED_BTN = new Color(255, 235, 239); // 버튼 선택 색
 	public static final Color COLOR_DISABLED_BTN = new Color(233, 236, 242); // 선택 안되는 버튼 색
 	public static final Color COLOR_SELECTED_SEAT = new Color(255, 152, 171); // 좌석 선택 색, 추천 상영작 글씨 색
+	public static final Color COLOR_BORDER = new Color(224, 227, 234);
     
     public static final String FONT = "Malgun Gothic";
     public static final Font FONT_TITLE = new Font(FONT, Font.BOLD, 20);
@@ -66,7 +70,10 @@ public class UI extends JPanel {
     
     // 패널 추가
     static JPanel addPanel(JPanel panel, int height) {
-    	panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+    	panel.setBorder(BorderFactory.createCompoundBorder(
+    		BorderFactory.createLineBorder(COLOR_BORDER, 1),
+    		BorderFactory.createEmptyBorder(20, 20, 20, 20)
+    	));
     	panel.setBackground(Color.WHITE);
     	
     	Dimension panelSize = new Dimension(360, height);
@@ -89,7 +96,7 @@ public class UI extends JPanel {
     	JLabel label = new JLabel(title);
         label.setFont(new Font(FONT, Font.BOLD, 12));
         label.setLabelFor(field);
-        field.setAlignmentX(LEFT_ALIGNMENT);
+        field.setAlignmentX(Component.LEFT_ALIGNMENT);
         
         Dimension fieldSize = new Dimension(420, 30);
         field.setPreferredSize(fieldSize);
@@ -155,5 +162,27 @@ public class UI extends JPanel {
         int y = (panelHeight - imageHeight) / 2;
 
         g2.drawImage(image, x, y, imageWidth, imageHeight, null);
+    }
+    
+    private static JComboBox<String> createStyledComboBox(String[] items, int width) {
+        JComboBox<String> combo = new JComboBox<>(items);
+        combo.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+        combo.setForeground(COLOR_TEXT_MAIN);
+        combo.setBackground(Color.WHITE);
+        combo.setPreferredSize(new Dimension(width, 40));
+        combo.setBorder(new LineBorder(COLOR_BORDER, 1, true));
+        return combo;
+    }
+    
+    private static JButton createOutlineButton(String text, int width) {
+        JButton btn = new JButton(text);
+        btn.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        btn.setForeground(COLOR_TEXT_MAIN);
+        btn.setBackground(Color.WHITE);
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.setPreferredSize(new Dimension(width, 40));
+        btn.setBorder(new LineBorder(COLOR_BORDER, 1, true));
+        return btn;
     }
 }

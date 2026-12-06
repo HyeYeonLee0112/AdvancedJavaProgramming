@@ -6,6 +6,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagLayout;
+import java.util.List;
 
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -15,20 +16,17 @@ import javax.swing.SwingUtilities;
 
 import com.formdev.flatlaf.FlatLightLaf;
 
-import java.util.List;
-
 import cinema.client.auth.AuthPanel;
-import cinema.client.auth.MoviePanel;
 import cinema.client.auth.NavBarPanel;
 import cinema.client.home.HomePanel;
+import cinema.client.movie.MoviePanel;
 import cinema.client.transport.AuthClient;
 import cinema.client.transport.MovieClient;
 import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketMovieClient;
-
-import cinema.dto.movie.MovieSummary;
-import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieDetailResult;
+import cinema.dto.movie.MovieListResult;
+import cinema.dto.movie.MovieSummary;
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -58,13 +56,12 @@ public class ClientMain extends JFrame {
         // client 객체 생성
         AuthClient authClient = new SocketAuthClient();
         MovieClient movieClient = new SocketMovieClient();
-        
+
         // 영화 목록 API 호출
         MovieListResult movieListResult = movieClient.listMovies();
 
         // API 응답 확인
         List<MovieSummary> movies;
-        
 
         if (movieListResult.success()) {
             movies = movieListResult.movies();
@@ -85,26 +82,37 @@ public class ClientMain extends JFrame {
         
         // 영화 탭
         MoviePanel moviePanel = new MoviePanel(
-        	    movies,
-        	    movieSummary -> {
-        	        MovieDetailResult result =
-        	                movieClient.getMovie(movieSummary.movieId());
+                movies,
+                movieSummary -> {
+                    MovieDetailResult result =
+                            movieClient.getMovie(movieSummary.movieId());
 
-        	        if (result.success()) {
-        	            return result.movie();
-        	        }
+                    if (result.success()) {
+                        return result.movie();
+                    }
 
-        	        return null;
-        	    },
-        	    selectedMovie -> {
-        	        // 추후 예매 패널에 선택한 영화 전달
-        	        showPage("BOOKING");
-        	    }
-        	);
+                    return null;
+                },
+                selectedMovie -> {
+                    // 추후 예매 패널에 선택한 영화 전달
+                    showPage("BOOKING");
+                }
+        );
 
         // 각 화면 등록
+        // 홈 탭
         HomePanel homePanel = new HomePanel(
                 movies,
+                movieSummary -> {
+                    MovieDetailResult result =
+                            movieClient.getMovie(movieSummary.movieId());
+
+                    if (result.success()) {
+                        return result.movie();
+                    }
+
+                    return null;
+                },
                 selectedMovie -> {
                     showPage("BOOKING");
                 },
