@@ -5,6 +5,8 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagLayout;
+import java.awt.Graphics2D;
+import java.awt.Image;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -12,6 +14,7 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+
 
 public class UI extends JPanel {
 	public static final Color COLOR_BG = new Color(244, 246, 249);
@@ -30,10 +33,6 @@ public class UI extends JPanel {
     public static final Font FONT_BANNER_TITLE = new Font(FONT, Font.BOLD, 34);
     public static final Font FONT_SUBTITLE = new Font(FONT, Font.BOLD, 15);
     public static final Font FONT_BODY = new Font(FONT, Font.PLAIN, 12);
-    
-    static void addText(JPanel panel, JLabel label) {
-    	
-    }
     
     // 버튼 추가
     static void addButton(JPanel panel, JButton button) {
@@ -111,5 +110,50 @@ public class UI extends JPanel {
         label.setFont(font);
         label.setForeground(color);
         return label;
+    }
+    
+ // 이미지 전체가 보이도록 비율 유지 (Contain)
+    public static void drawImageContain(
+            Graphics2D g2, Image image, int panelWidth, int panelHeight) {
+
+        if (image == null || image.getWidth(null) <= 0 || image.getHeight(null) <= 0) {
+            return;
+        }
+
+        double scale = Math.min(
+            (double) panelWidth / image.getWidth(null),
+            (double) panelHeight / image.getHeight(null)
+        );
+
+        int imageWidth = (int) (image.getWidth(null) * scale);
+        int imageHeight = (int) (image.getHeight(null) * scale);
+
+        int x = (panelWidth - imageWidth) / 2;
+        int y = (panelHeight - imageHeight) / 2;
+
+        g2.drawImage(image, x, y, imageWidth, imageHeight, null);
+    }
+
+
+    // 패널을 꽉 채우도록 비율 유지 (Cover)
+    public static void drawImageCover(
+            Graphics2D g2, Image image, int panelWidth, int panelHeight) {
+
+        if (image == null || image.getWidth(null) <= 0 || image.getHeight(null) <= 0) {
+            return;
+        }
+
+        double scale = Math.max(
+            (double) panelWidth / image.getWidth(null),
+            (double) panelHeight / image.getHeight(null)
+        );
+
+        int imageWidth = (int) (image.getWidth(null) * scale);
+        int imageHeight = (int) (image.getHeight(null) * scale);
+
+        int x = (panelWidth - imageWidth) / 2;
+        int y = (panelHeight - imageHeight) / 2;
+
+        g2.drawImage(image, x, y, imageWidth, imageHeight, null);
     }
 }

@@ -28,6 +28,7 @@ import cinema.client.transport.SocketMovieClient;
 
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.MovieListResult;
+import cinema.dto.movie.MovieDetailResult;
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -81,12 +82,25 @@ public class ClientMain extends JFrame {
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
             showPage("HOME");
         });
+        
+        // 영화 탭
+        MoviePanel moviePanel = new MoviePanel(
+        	    movies,
+        	    movieSummary -> {
+        	        MovieDetailResult result =
+        	                movieClient.getMovie(movieSummary.movieId());
 
-        MoviePanel moviePanel = new MoviePanel(selectedMovie -> {
-            // 회차 선택 패널에 선택된 영화 세팅 후 화면 전환
-            // bookingPanel.selectMovie(selectedMovie.title);
-            showPage("BOOKING");
-        });
+        	        if (result.success()) {
+        	            return result.movie();
+        	        }
+
+        	        return null;
+        	    },
+        	    selectedMovie -> {
+        	        // 추후 예매 패널에 선택한 영화 전달
+        	        showPage("BOOKING");
+        	    }
+        	);
 
         // 각 화면 등록
         HomePanel homePanel = new HomePanel(

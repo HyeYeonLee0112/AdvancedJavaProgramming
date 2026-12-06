@@ -3,10 +3,14 @@ package cinema.client.auth;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
+
 import java.awt.*;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -17,6 +21,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import cinema.client.auth.UI;
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieSummary;
 
@@ -75,6 +80,8 @@ public class MoviePanel extends JPanel {
     private JComboBox<String> sortCombo;
     private JLabel countLabel;
     private JPanel gridContainer;
+    private int availableGridWidth = 0;
+    private int currentGridColumns = 5;
 
     // 기본 더미 데이터 실행용 생성자 (당장 오류 없이 테스트 가능)
     public MoviePanel(Consumer<MovieItem> onBookMovie) {
@@ -85,15 +92,38 @@ public class MoviePanel extends JPanel {
         applyFilterAndSort();
     }
 
-    // api 연동용 생성자
-    public MoviePanel(List<MovieItem> items,
+    // API 연동용 생성자
+    public MoviePanel(List<MovieSummary> movies,
                       Function<MovieSummary, MovieDetail> detailFetcher,
                       Consumer<MovieItem> onBookMovie) {
-        if (items != null) {
-            this.allMovies.addAll(items);
-        }
+
         this.detailFetcher = detailFetcher;
         this.onBookMovie = onBookMovie;
+
+        if (movies != null) {
+            int order = 0;
+
+            for (MovieSummary movie : movies) {
+                this.allMovies.add(new MovieItem(
+                        order++,
+                        movie.title(),
+                        movie.englishTitle(),
+                        movie.rating(),
+                        movie.genre(),
+                        movie.runtimeMinutes(),
+                        movie.releaseDate(),
+                        movie.rerelease(),
+                        movie.audienceCount() != null
+                                ? movie.audienceCount() : 0L,
+                        movie.score() != null
+                                ? movie.score().doubleValue() : 0.0,
+                        movie.posterRef(),
+                        "",
+                        movie
+                ));
+            }
+        }
+
         initUI();
         applyFilterAndSort();
     }
@@ -103,7 +133,7 @@ public class MoviePanel extends JPanel {
                 1, "듄", "DUNE", "12세", "SF", 155,
                 LocalDate.of(2026, 11, 11), true, 1654000L, 9.1,
                 "src/main/resources/movies/dune.jpg",
-                "사막 행성 아라키스에서 폴이 가문과 자신의 운명을 마주한다.",
+                "ㅁㅁ",
                 null
         ));
         allMovies.add(new MovieItem(
@@ -168,21 +198,35 @@ public class MoviePanel extends JPanel {
         JPanel sortBar = createSortBar();
         sortBar.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        gridContainer = new JPanel(new GridLayout(0, 5, 20, 24));
+        gridContainer = new JPanel(
+        	    new GridLayout(0, currentGridColumns, 20, 24)
+        );
         gridContainer.setBackground(COLOR_BG);
         gridContainer.setBorder(new EmptyBorder(4, 2, 16, 2));
 
-        JPanel gridTopAlignWrapper = new JPanel(new BorderLayout());
+        JPanel gridTopAlignWrapper = new ScrollablePanel(new BorderLayout());
         gridTopAlignWrapper.setBackground(COLOR_BG);
         gridTopAlignWrapper.add(gridContainer, BorderLayout.NORTH);
-
+        
         JScrollPane scrollPane = new JScrollPane(gridTopAlignWrapper);
+        scrollPane.setMaximumSize(
+                new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE)
+        );
         scrollPane.setBorder(null);
         scrollPane.setBackground(COLOR_BG);
         scrollPane.getViewport().setBackground(COLOR_BG);
         scrollPane.getVerticalScrollBar().setUnitIncrement(16);
         scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scrollPane.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // 창 크기가 바뀌면 포스터 크기도 다시 계산
+        scrollPane.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                SwingUtilities.invokeLater(() -> {
+                    updateResponsiveGrid(gridContainer.getWidth());
+                });
+            }
+        });
 
         contentWrapper.add(headerPanel);
         contentWrapper.add(Box.createVerticalStrut(22));
@@ -193,6 +237,9 @@ public class MoviePanel extends JPanel {
         contentWrapper.add(scrollPane);
 
         add(contentWrapper, BorderLayout.CENTER);
+        SwingUtilities.invokeLater(() -> {
+            updateResponsiveGrid(gridContainer.getWidth());
+        });
     }
 
     private JPanel createSearchBar() {
@@ -331,14 +378,103 @@ public class MoviePanel extends JPanel {
             emptyLabel.setBorder(new EmptyBorder(80, 0, 80, 0));
             gridContainer.add(emptyLabel, BorderLayout.CENTER);
         } else {
-            gridContainer.setLayout(new GridLayout(0, 5, 20, 24));
-            for (MovieItem movie : filtered) {
-                gridContainer.add(createMovieCard(movie, selectedSort));
-            }
+        	gridContainer.setLayout(
+        		    new GridLayout(0, currentGridColumns, 20, 24)
+        		);
+
+        	for (MovieItem movie : filtered) {
+        	    gridContainer.add(createMovieCard(movie, selectedSort));
+        	}
+
+        	updatePosterSizes();
         }
 
         gridContainer.revalidate();
         gridContainer.repaint();
+    }
+    
+    private void updateResponsiveGrid(int width) {
+    	if (width <= 0) {
+            return;
+        }
+
+        availableGridWidth = width;
+
+        // 영화 목록 영역의 너비에 따라 열 개수 변경
+        int newColumns = (width <= 700) ? 2 : 5;
+
+        currentGridColumns = newColumns;
+
+        gridContainer.setLayout(
+            new GridLayout(0, currentGridColumns, 20, 24)
+        );
+
+        updatePosterSizes();
+
+        gridContainer.revalidate();
+        gridContainer.repaint();
+    }
+    
+    private void updatePosterSizes() {
+        if (availableGridWidth <= 0) {
+            return;
+        }
+
+        int horizontalGap = 20;
+        int columnCount = currentGridColumns;
+
+        int cardWidth = (
+            availableGridWidth
+            - horizontalGap * (columnCount - 1)
+            - 4
+        ) / columnCount;
+
+        int posterWidth = cardWidth - 2;
+
+        for (Component component : gridContainer.getComponents()) {
+            if (!(component instanceof JPanel card)) {
+                continue;
+            }
+
+            JPanel posterPanel =
+                (JPanel) card.getClientProperty("posterPanel");
+
+            if (posterPanel == null) {
+                continue;
+            }
+
+            ImageIcon icon =
+                (ImageIcon) posterPanel.getClientProperty("posterIcon");
+
+            if (icon == null || icon.getIconWidth() <= 0) {
+                continue;
+            }
+
+            int posterHeight = (int) (
+                posterWidth
+                * (double) icon.getIconHeight()
+                / icon.getIconWidth()
+            );
+
+            posterPanel.setPreferredSize(
+                new Dimension(posterWidth, posterHeight)
+            );
+        }
+    }
+    
+    private ImageIcon loadPosterIcon(String posterPath) {
+        if (posterPath == null || posterPath.isBlank()) {
+            return new ImageIcon();
+        }
+
+        java.net.URL imageUrl = getClass().getResource(posterPath);
+
+        if (imageUrl == null) {
+            System.out.println("포스터를 찾을 수 없습니다: " + posterPath);
+            return new ImageIcon();
+        }
+
+        return new ImageIcon(imageUrl);
     }
 
     private JPanel createMovieCard(MovieItem movie, String currentSort) {
@@ -349,8 +485,8 @@ public class MoviePanel extends JPanel {
                 new EmptyBorder(0, 0, 14, 0)
         ));
 
-        ImageIcon posterIcon = new ImageIcon(movie.posterPath);
-        JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10)) {
+        ImageIcon posterIcon = loadPosterIcon(movie.posterPath);
+        JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)) {
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
@@ -362,7 +498,9 @@ public class MoviePanel extends JPanel {
                 g2.setClip(clip);
 
                 if (posterIcon.getIconWidth() > 0) {
-                    g2.drawImage(posterIcon.getImage(), 0, 0, getWidth(), getHeight(), this);
+                	UI.drawImageContain(
+                		    g2, posterIcon.getImage(), getWidth(), getHeight()
+                	);
                 } else {
                     g2.setColor(new Color(45, 52, 64));
                     g2.fillRect(0, 0, getWidth(), getHeight());
@@ -374,7 +512,10 @@ public class MoviePanel extends JPanel {
             }
         };
         posterPanel.setOpaque(false);
-        posterPanel.setPreferredSize(new Dimension(220, 300));
+        posterPanel.putClientProperty("posterIcon", posterIcon);
+        // 초기 포스터 크기 (창 크기에 따라 이후 자동 조절)
+        posterPanel.setPreferredSize(new Dimension(220, 330));
+        card.putClientProperty("posterPanel", posterPanel);
 
         RoundedPanel badge = new RoundedPanel(6, new Color(25, 28, 36, 210));
         badge.setLayout(new GridBagLayout());
@@ -423,7 +564,7 @@ public class MoviePanel extends JPanel {
 
         JButton detailBtn = createCardButton("상세정보", Color.WHITE, COLOR_TEXT_MAIN, COLOR_BORDER);
         detailBtn.addActionListener(e -> {
-            // 팀원 API(detailFetcher)가 연결되어 있으면 실제 상세 정보 조회, 없으면 로컬 정보로 표시
+            // API(detailFetcher)가 연결되어 있으면 실제 상세 정보 조회, 없으면 로컬 정보로 표시
             if (detailFetcher != null && movie.originSummary != null) {
                 MovieDetail detail = detailFetcher.apply(movie.originSummary);
                 if (detail != null) {
@@ -471,7 +612,7 @@ public class MoviePanel extends JPanel {
         return "";
     }
 
-    // 시안 디자인을 반영한 상세정보 JDialog
+    // 상세정보 JDialog
     private void showMovieDetailDialog(MovieItem movie, String synopsisText) {
         Window owner = SwingUtilities.getWindowAncestor(this);
         JDialog dialog = new JDialog(owner, movie.title + " - 상세정보", Dialog.ModalityType.APPLICATION_MODAL);
@@ -488,7 +629,7 @@ public class MoviePanel extends JPanel {
         leftPanel.setLayout(new BoxLayout(leftPanel, BoxLayout.Y_AXIS));
         leftPanel.setOpaque(false);
 
-        ImageIcon posterIcon = new ImageIcon(movie.posterPath);
+        ImageIcon posterIcon = loadPosterIcon(movie.posterPath);
         JPanel posterBox = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
@@ -498,7 +639,9 @@ public class MoviePanel extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
                 if (posterIcon.getIconWidth() > 0) {
-                    g2.drawImage(posterIcon.getImage(), 0, 0, getWidth(), getHeight(), this);
+                	UI.drawImageContain(
+                		    g2, posterIcon.getImage(), getWidth(), getHeight()
+                	);
                 } else {
                     g2.setColor(new Color(45, 52, 64));
                     g2.fillRect(0, 0, getWidth(), getHeight());
@@ -631,6 +774,40 @@ public class MoviePanel extends JPanel {
             g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), radius, radius));
             g2.dispose();
             super.paintComponent(g);
+        }
+    }
+    
+    private static class ScrollablePanel extends JPanel implements Scrollable {
+
+        public ScrollablePanel(LayoutManager layout) {
+            super(layout);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(
+                Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(
+                Rectangle visibleRect, int orientation, int direction) {
+            return 50;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
         }
     }
 }

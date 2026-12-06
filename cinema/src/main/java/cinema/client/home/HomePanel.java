@@ -232,27 +232,9 @@ public class HomePanel extends JPanel {
 
                 // 이미지가 존재할 때만 그리기
                 if (icon.getIconWidth() > 0 && icon.getIconHeight() > 0) {
-
-                    int imageWidth = posterImg.getWidth(this);
-                    int imageHeight = posterImg.getHeight(this);
-
-                    double scale = Math.min(
-                        (double) getWidth() / imageWidth,
-                        (double) getHeight() / imageHeight
-                    );
-
-                    int drawWidth = (int) (imageWidth * scale);
-                    int drawHeight = (int) (imageHeight * scale);
-
-                    int x = (getWidth() - drawWidth) / 2;
-                    int y = (getHeight() - drawHeight) / 2;
-
-                    g2.drawImage(
-                        posterImg,
-                        x, y,
-                        drawWidth, drawHeight,
-                        this
-                    );
+                	UI.drawImageContain(
+                		    g2, posterImg, getWidth(), getHeight()
+                	);
                 }
 
                 g2.dispose();
@@ -333,7 +315,7 @@ public class HomePanel extends JPanel {
                 ? new ImageIcon(posterUrl)
                 : new ImageIcon();
 
-        Image posterImg = posterIcon.getImage();
+//        Image posterImg = posterIcon.getImage();
         
         JPanel posterBox = new JPanel() {
             @Override
@@ -362,26 +344,9 @@ public class HomePanel extends JPanel {
                 if (posterIcon.getIconWidth() > 0
                         && posterIcon.getIconHeight() > 0) {
 
-                    int imageWidth = posterImg.getWidth(this);
-                    int imageHeight = posterImg.getHeight(this);
-
-                    double scale = Math.min(
-                        (double) panelWidth / imageWidth,
-                        (double) panelHeight / imageHeight
-                    );
-
-                    int drawWidth = (int) (imageWidth * scale);
-                    int drawHeight = (int) (imageHeight * scale);
-
-                    int x = (panelWidth - drawWidth) / 2;
-                    int y = (panelHeight - drawHeight) / 2;
-
-                    g2.drawImage(
-                        posterImg,
-                        x, y,
-                        drawWidth, drawHeight,
-                        this
-                    );
+                	UI.drawImageContain(
+                		    g2, posterIcon.getImage(), getWidth(), getHeight()
+                	);
                 }
 
                 g2.dispose();
