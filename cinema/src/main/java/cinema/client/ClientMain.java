@@ -15,12 +15,19 @@ import javax.swing.SwingUtilities;
 
 import com.formdev.flatlaf.FlatLightLaf;
 
+import java.util.List;
+
 import cinema.client.auth.AuthPanel;
-import cinema.client.auth.HomePanel;
 import cinema.client.auth.MoviePanel;
 import cinema.client.auth.NavBarPanel;
+import cinema.client.home.HomePanel;
 import cinema.client.transport.AuthClient;
+import cinema.client.transport.MovieClient;
 import cinema.client.transport.SocketAuthClient;
+import cinema.client.transport.SocketMovieClient;
+
+import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.MovieListResult;
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -46,8 +53,29 @@ public class ClientMain extends JFrame {
 
         cardLayout = new CardLayout();
         contentPanel = new JPanel(cardLayout);
-
+        
+        // client 객체 생성
         AuthClient authClient = new SocketAuthClient();
+        MovieClient movieClient = new SocketMovieClient();
+        
+        // 영화 목록 API 호출
+        MovieListResult movieListResult = movieClient.listMovies();
+
+        // API 응답 확인
+        List<MovieSummary> movies;
+        
+
+        if (movieListResult.success()) {
+            movies = movieListResult.movies();
+            System.out.println("영화 목록 조회 성공: " + movies.size() + "편");
+
+        } else {
+            movies = List.of();
+            JOptionPane.showMessageDialog(
+                    frame,
+                    "영화 목록을 불러오지 못했습니다: " + movieListResult.errorCode()
+            );
+        }
 
         AuthPanel authPanel = new AuthPanel(authClient, result -> {
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
@@ -60,8 +88,18 @@ public class ClientMain extends JFrame {
             showPage("BOOKING");
         });
 
-        // 각 화면 등록 (중복 없이 한 번씩만 등록)
-        contentPanel.add(new HomePanel(), "HOME");
+        // 각 화면 등록
+        HomePanel homePanel = new HomePanel(
+                movies,
+                selectedMovie -> {
+                    showPage("BOOKING");
+                },
+                () -> {
+                    showPage("MOVIES");
+                }
+        );
+
+        contentPanel.add(homePanel, "HOME");
         contentPanel.add(authPanel, "AUTH");
         contentPanel.add(moviePanel, "MOVIES");
         contentPanel.add(createPlaceholderPanel("예매 화면"), "BOOKING");

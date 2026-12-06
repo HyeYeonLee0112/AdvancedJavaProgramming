@@ -1,0 +1,115 @@
+package cinema.client.auth;
+
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridBagLayout;
+
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+
+public class UI extends JPanel {
+	public static final Color COLOR_BG = new Color(244, 246, 249);
+	public static final Color COLOR_PRIMARY = new Color(220, 53, 69);
+	public static final Color COLOR_RED_BTN = new Color(184, 37, 62); // 빨간색, 버튼 색
+	public static final Color COLOR_DARK_BTN = new Color(44, 55, 75); // nav 버튼 색
+	public static final Color COLOR_NAV_BG = new Color(24, 33, 49); // 검은색, nav 배경색, 추천 상영작 좌측 색
+	public static final Color COLOR_TEXT_MAIN = new Color(33, 37, 41);
+	public static final Color COLOR_TEXT_SUB = new Color(132, 140, 155); // 글씨 색
+	public static final Color COLOR_SELECTED_BTN = new Color(255, 235, 239); // 버튼 선택 색
+	public static final Color COLOR_DISABLED_BTN = new Color(233, 236, 242); // 선택 안되는 버튼 색
+	public static final Color COLOR_SELECTED_SEAT = new Color(255, 152, 171); // 좌석 선택 색, 추천 상영작 글씨 색
+    
+    public static final String FONT = "Malgun Gothic";
+    public static final Font FONT_TITLE = new Font(FONT, Font.BOLD, 20);
+    public static final Font FONT_BANNER_TITLE = new Font(FONT, Font.BOLD, 34);
+    public static final Font FONT_SUBTITLE = new Font(FONT, Font.BOLD, 15);
+    public static final Font FONT_BODY = new Font(FONT, Font.PLAIN, 12);
+    
+    static void addText(JPanel panel, JLabel label) {
+    	
+    }
+    
+    // 버튼 추가
+    static void addButton(JPanel panel, JButton button) {
+    	button.setFont(new Font(FONT, Font.PLAIN, 12));
+    	button.setPreferredSize(new Dimension(120, 40));
+    	button.setAlignmentX(Component.LEFT_ALIGNMENT);
+    	
+    	button.putClientProperty("FlatLaf.style", "arc: 12");
+    	
+    	Dimension buttonSize = new Dimension(420, 30);
+        button.setPreferredSize(buttonSize);
+        button.setMinimumSize(buttonSize);
+        button.setMaximumSize(buttonSize);
+        
+        panel.add(button);
+        panel.add(Box.createVerticalStrut(10));
+    }
+    
+    // 배너용 가로 배치 버튼 생성 (FlatLaf 둥근 모서리 적용)
+    public static JButton createBannerButton(String text, Color bgColor) {
+        JButton button = new JButton(text);
+        button.setFont(new Font(FONT, Font.BOLD, 12));
+        button.setBackground(bgColor);
+        button.setForeground(Color.WHITE);
+        button.setFocusPainted(false);
+        button.setBorderPainted(false);
+        button.setPreferredSize(new Dimension(95, 34));
+        button.putClientProperty("FlatLaf.style", "arc: 10");
+        return button;
+    }
+    
+    // 패널 추가
+    static JPanel addPanel(JPanel panel, int height) {
+    	panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+    	panel.setBackground(Color.WHITE);
+    	
+    	Dimension panelSize = new Dimension(360, height);
+    	panel.setPreferredSize(panelSize);
+    	panel.setMinimumSize(panelSize);
+    	panel.setMaximumSize(panelSize);
+    	
+    	panel.putClientProperty("FlatLaf.style", "arc: 20");
+    	
+    	JPanel whitePanel = new JPanel(new GridBagLayout());
+    	whitePanel.setBackground(Color.WHITE);
+    	whitePanel.setPreferredSize(new Dimension(0, 0)); // 4:6 비율 유지용 초기화
+    	whitePanel.add(panel);
+        
+        return whitePanel;
+    }
+    
+    // 입력칸 추가
+    static void addField(JPanel form, String title, JTextField field) {
+    	JLabel label = new JLabel(title);
+        label.setFont(new Font(FONT, Font.BOLD, 12));
+        label.setLabelFor(field);
+        field.setAlignmentX(LEFT_ALIGNMENT);
+        
+        Dimension fieldSize = new Dimension(420, 30);
+        field.setPreferredSize(fieldSize);
+        field.setMinimumSize(fieldSize);
+        field.setMaximumSize(fieldSize);
+        
+        field.putClientProperty("FlatLaf.style", "arc: 12");
+        
+        form.add(label);
+        form.add(Box.createVerticalStrut(10));
+        form.add(field);
+        form.add(Box.createVerticalStrut(10));
+    }
+    
+    // 텍스트 추가
+    public static JLabel addLabel(String text, Color color, Font font) {
+        JLabel label = new JLabel(text);
+        label.setFont(font);
+        label.setForeground(color);
+        return label;
+    }
+}
