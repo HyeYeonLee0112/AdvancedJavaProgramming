@@ -82,6 +82,8 @@ public class MoviePanel extends JPanel {
     private JPanel gridContainer;
     private int availableGridWidth = 0;
     private int currentGridColumns = 5;
+    private static final int MAX_CARD_WIDTH = 240;
+    private static final int CARD_GAP = 20;
 
     // 기본 더미 데이터 실행용 생성자 (당장 오류 없이 테스트 가능)
     public MoviePanel(Consumer<MovieItem> onBookMovie) {
@@ -204,9 +206,17 @@ public class MoviePanel extends JPanel {
         gridContainer.setBackground(COLOR_BG);
         gridContainer.setBorder(new EmptyBorder(4, 2, 16, 2));
 
-        JPanel gridTopAlignWrapper = new ScrollablePanel(new BorderLayout());
+        JPanel gridTopAlignWrapper = new ScrollablePanel(new GridBagLayout());
         gridTopAlignWrapper.setBackground(COLOR_BG);
-        gridTopAlignWrapper.add(gridContainer, BorderLayout.NORTH);
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = 0;
+        gbc.gridy = 0;
+        gbc.weightx = 1.0;
+        gbc.anchor = GridBagConstraints.NORTH;
+        gbc.fill = GridBagConstraints.NONE;
+
+        gridTopAlignWrapper.add(gridContainer, gbc);
         
         JScrollPane scrollPane = new JScrollPane(gridTopAlignWrapper);
         scrollPane.setMaximumSize(
@@ -223,7 +233,9 @@ public class MoviePanel extends JPanel {
             @Override
             public void componentResized(ComponentEvent e) {
                 SwingUtilities.invokeLater(() -> {
-                    updateResponsiveGrid(gridContainer.getWidth());
+                    updateResponsiveGrid(
+                            scrollPane.getViewport().getWidth()
+                    );
                 });
             }
         });
@@ -238,7 +250,9 @@ public class MoviePanel extends JPanel {
 
         add(contentWrapper, BorderLayout.CENTER);
         SwingUtilities.invokeLater(() -> {
-            updateResponsiveGrid(gridContainer.getWidth());
+            updateResponsiveGrid(
+                    scrollPane.getViewport().getWidth()
+            );
         });
     }
 
@@ -378,15 +392,15 @@ public class MoviePanel extends JPanel {
             emptyLabel.setBorder(new EmptyBorder(80, 0, 80, 0));
             gridContainer.add(emptyLabel, BorderLayout.CENTER);
         } else {
-        	gridContainer.setLayout(
-        		    new GridLayout(0, currentGridColumns, 20, 24)
-        		);
+            gridContainer.setLayout(
+                    new GridLayout(0, currentGridColumns, CARD_GAP, 24)
+            );
 
-        	for (MovieItem movie : filtered) {
-        	    gridContainer.add(createMovieCard(movie, selectedSort));
-        	}
+            for (MovieItem movie : filtered) {
+                gridContainer.add(createMovieCard(movie, selectedSort));
+            }
 
-        	updatePosterSizes();
+            updatePosterSizes();
         }
 
         gridContainer.revalidate();
@@ -394,19 +408,21 @@ public class MoviePanel extends JPanel {
     }
     
     private void updateResponsiveGrid(int width) {
-    	if (width <= 0) {
+        if (width <= 0) {
             return;
         }
 
-        availableGridWidth = width;
+        currentGridColumns = (width <= 700) ? 2 : 5;
 
-        // 영화 목록 영역의 너비에 따라 열 개수 변경
-        int newColumns = (width <= 700) ? 2 : 5;
+        int maxGridWidth =
+                currentGridColumns * MAX_CARD_WIDTH
+                + (currentGridColumns - 1) * CARD_GAP
+                + 4;
 
-        currentGridColumns = newColumns;
+        availableGridWidth = Math.min(width, maxGridWidth);
 
         gridContainer.setLayout(
-            new GridLayout(0, currentGridColumns, 20, 24)
+                new GridLayout(0, currentGridColumns, CARD_GAP, 24)
         );
 
         updatePosterSizes();
@@ -414,20 +430,17 @@ public class MoviePanel extends JPanel {
         gridContainer.revalidate();
         gridContainer.repaint();
     }
-    
+
     private void updatePosterSizes() {
         if (availableGridWidth <= 0) {
             return;
         }
 
-        int horizontalGap = 20;
-        int columnCount = currentGridColumns;
-
         int cardWidth = (
-            availableGridWidth
-            - horizontalGap * (columnCount - 1)
-            - 4
-        ) / columnCount;
+                availableGridWidth
+                - CARD_GAP * (currentGridColumns - 1)
+                - 4
+        ) / currentGridColumns;
 
         int posterWidth = cardWidth - 2;
 
@@ -437,29 +450,39 @@ public class MoviePanel extends JPanel {
             }
 
             JPanel posterPanel =
-                (JPanel) card.getClientProperty("posterPanel");
+                    (JPanel) card.getClientProperty("posterPanel");
 
             if (posterPanel == null) {
                 continue;
             }
 
             ImageIcon icon =
-                (ImageIcon) posterPanel.getClientProperty("posterIcon");
+                    (ImageIcon) posterPanel.getClientProperty("posterIcon");
 
             if (icon == null || icon.getIconWidth() <= 0) {
                 continue;
             }
 
             int posterHeight = (int) (
-                posterWidth
-                * (double) icon.getIconHeight()
-                / icon.getIconWidth()
+                    posterWidth
+                    * (double) icon.getIconHeight()
+                    / icon.getIconWidth()
             );
 
             posterPanel.setPreferredSize(
-                new Dimension(posterWidth, posterHeight)
+                    new Dimension(posterWidth, posterHeight)
             );
         }
+
+        // 이전에 지정한 크기를 초기화하고 새 크기로 다시 계산
+        gridContainer.setPreferredSize(null);
+
+        Dimension naturalSize = gridContainer.getPreferredSize();
+
+        // 최대 너비를 제한해 카드 5개를 가운데에 모음
+        gridContainer.setPreferredSize(
+                new Dimension(availableGridWidth, naturalSize.height)
+        );
     }
     
     private ImageIcon loadPosterIcon(String posterPath) {
@@ -486,7 +509,7 @@ public class MoviePanel extends JPanel {
         ));
 
         ImageIcon posterIcon = loadPosterIcon(movie.posterPath);
-        JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)) {
+        JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10)) {
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
@@ -494,13 +517,34 @@ public class MoviePanel extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-                Shape clip = new RoundRectangle2D.Double(0, 0, getWidth(), getHeight() + 14, 14, 14);
-                g2.setClip(clip);
+                Shape clip = new RoundRectangle2D.Double(
+                	0, 0, getWidth(), getHeight(), 14, 14
+                );
+                g2.clip(clip);
 
                 if (posterIcon.getIconWidth() > 0) {
-                	UI.drawImageContain(
-                		    g2, posterIcon.getImage(), getWidth(), getHeight()
-                	);
+                    Image image = posterIcon.getImage();
+
+                    int imageWidth = posterIcon.getIconWidth();
+                    int imageHeight = posterIcon.getIconHeight();
+
+                    double scale = Math.min(
+                            (double) getWidth() / imageWidth,
+                            (double) getHeight() / imageHeight
+                    );
+
+                    int drawWidth = (int) (imageWidth * scale);
+                    int drawHeight = (int) (imageHeight * scale);
+
+                    int x = (getWidth() - drawWidth) / 2;
+                    int y = (getHeight() - drawHeight) / 2;
+
+                    g2.drawImage(
+                            image,
+                            x, y,
+                            drawWidth, drawHeight,
+                            null
+                    );
                 } else {
                     g2.setColor(new Color(45, 52, 64));
                     g2.fillRect(0, 0, getWidth(), getHeight());
