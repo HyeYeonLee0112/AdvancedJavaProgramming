@@ -1,4 +1,4 @@
-package cinema.client.auth;
+package cinema.client.booking;
 
 public class BookingDetailPanel {
 
