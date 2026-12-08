@@ -22,6 +22,7 @@ import cinema.client.booking.QuickBookingPanel;
 import cinema.client.home.HomePanel;
 import cinema.client.movie.MoviePanel;
 import cinema.client.booking.SingleMovieBookingPanel;
+import cinema.client.booking.BookingConfirmPanel;
 import cinema.client.seat.SeatPanel;
 import cinema.client.transport.AuthClient;
 import cinema.client.transport.MovieClient;
@@ -31,6 +32,7 @@ import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.ShowtimeSummary;
+
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -83,21 +85,29 @@ public class ClientMain extends JFrame {
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
             showPage("HOME");
         });
+
+        
+        // 예매 내용 확인 창
+        BookingConfirmPanel bookingConfirmPanel = new BookingConfirmPanel(
+                () -> {
+                    // '좌석 수정' 클릭 시 이전 좌석 선택 화면으로 복귀
+                    showPage("SEAT");
+                },
+                confirmedResult -> {
+                    // 추후 S07 모의 결제 화면으로 전달
+                    System.out.println("모의 결제로 이동 - 최종금액: " + confirmedResult.totalPrice());
+                }
+        );
         
         SeatPanel seatPanel = new SeatPanel(
                 selectionResult -> {
-                    // 추후 S06 내용 확인(BookingConfirmPanel) 화면으로 전달
-                    System.out.println("선택 좌석: " + selectionResult.selectedSeats()
-                            + " / 결제금액: " + selectionResult.totalPrice());
+                    bookingConfirmPanel.setBookingData(selectionResult);
+                    showPage("CONFIRM");
                 },
                 () -> {
-                    // '회차 변경' 버튼 클릭 시 이전 회차 선택 화면으로 복귀
                     showPage("MOVIE_SHOWTIME");
                 }
         );
-
-        // 3. CardLayout에 등록
-        contentPanel.add(seatPanel, "SEAT");
         
         // 개별 영화 예매 탭
         final SingleMovieBookingPanel[] singlePanelHolder = new SingleMovieBookingPanel[1];
@@ -154,9 +164,10 @@ public class ClientMain extends JFrame {
                             System.out.println("선택한 회차 ID: " + showtimeId);
                         }
                 );
-
+        
         contentPanel.add(quickBookingPanel, "BOOKING");
-
+        contentPanel.add(bookingConfirmPanel, "CONFIRM");
+        contentPanel.add(seatPanel, "SEAT");
         contentPanel.add(homePanel, "HOME");
         contentPanel.add(authPanel, "AUTH");
         contentPanel.add(moviePanel, "MOVIES");
