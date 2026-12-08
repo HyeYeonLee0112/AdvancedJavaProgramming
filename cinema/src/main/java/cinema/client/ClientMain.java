@@ -148,6 +148,7 @@ public class ClientMain extends JFrame {
 
         frame.setContentPane(rootPanel);
         frame.pack();
+        frame.setSize(1100, 750);
         frame.setMinimumSize(new Dimension(1000, 800));
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);

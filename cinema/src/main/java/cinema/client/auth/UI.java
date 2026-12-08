@@ -29,7 +29,7 @@ public class UI {
 	public static final Color COLOR_TEXT_SUB = new Color(132, 140, 155); // 글씨 색
 	public static final Color COLOR_SELECTED_BTN = new Color(255, 235, 239); // 버튼 선택 색
 	public static final Color COLOR_DISABLED_BTN = new Color(233, 236, 242); // 선택 안되는 버튼 색
-	public static final Color COLOR_SELECTED_SEAT = new Color(255, 152, 171); // 좌석 선택 색, 추천 상영작 글씨 색
+	public static final Color COLOR_SELECTED_SEAT = new Color(0, 0, 0); // 좌석 선택 색, 추천 상영작 글씨 색 255, 152, 171
 	public static final Color COLOR_BORDER = new Color(224, 227, 234);
     
     public static final String FONT = "Malgun Gothic";
