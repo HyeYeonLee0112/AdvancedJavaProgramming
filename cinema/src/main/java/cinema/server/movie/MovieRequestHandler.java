@@ -3,6 +3,9 @@ package cinema.server.movie;
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatMapErrorCode;
+import cinema.dto.movie.SeatMapResult;
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.ShowtimeSummary;
 import cinema.protocol.MovieProtocol;
@@ -18,6 +21,7 @@ import java.util.List;
 public final class MovieRequestHandler {
     private final MovieDao movies = new MovieDao();
     private final ShowtimeDao showtimes = new ShowtimeDao();
+    private final SeatMapDao seatMaps = new SeatMapDao();
     // 시연용 5분 동안 상세 성공 결과를 공유함. 목록은 계속 직접 조회함.
     private final MovieDetailCache details = new MovieDetailCache(movies::getMovie, Duration.ofMinutes(5));
 
@@ -100,6 +104,35 @@ public final class MovieRequestHandler {
         output.writeInt(results.size());
         for (ShowtimeSummary row : results) {
             MovieProtocol.writeShowtime(output, row);
+        }
+    }
+
+    // 로그인 없이 회차별 좌석 상태를 조회할 수 있도록 처리함
+    public void getSeatMap(DataInputStream input, DataOutputStream output) throws IOException {
+        long showtimeId = input.readLong();
+        boolean invalidId = showtimeId <= 0;
+        if (invalidId) {
+            output.writeBoolean(false);
+            output.writeUTF(SeatMapErrorCode.INVALID_INPUT.name());
+            return;
+        }
+
+        SeatMapResult result;
+        try {
+            result = seatMaps.getSeatMap(showtimeId);
+        } catch (SQLException | IllegalStateException error) {
+            System.err.println("좌석 배치를 조회하지 못했습니다.");
+            result = SeatMapResult.failure(SeatMapErrorCode.SERVER_ERROR);
+        }
+
+        output.writeBoolean(result.success());
+        if (!result.success()) {
+            output.writeUTF(result.errorCode().name());
+            return;
+        }
+        output.writeInt(result.seats().size());
+        for (SeatInfo seat : result.seats()) {
+            MovieProtocol.writeSeat(output, seat);
         }
     }
 }
