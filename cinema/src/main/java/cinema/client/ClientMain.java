@@ -18,6 +18,7 @@ import com.formdev.flatlaf.FlatLightLaf;
 
 import cinema.client.auth.AuthPanel;
 import cinema.client.auth.NavBarPanel;
+import cinema.client.booking.QuickBookingPanel;
 import cinema.client.home.HomePanel;
 import cinema.client.movie.MoviePanel;
 import cinema.client.transport.AuthClient;
@@ -120,11 +121,25 @@ public class ClientMain extends JFrame {
                     showPage("MOVIES");
                 }
         );
+        
+//        BookingPanel bookingPanel = new BookingPanel(movieClient, today, openSeats)
+        QuickBookingPanel quickBookingPanel =
+                new QuickBookingPanel(
+                        movieClient,
+                        movies,
+                        showtimeId -> {
+                            // 추후 좌석 선택 화면 연결
+                            System.out.println("선택한 회차 ID: " + showtimeId);
+                        }
+                );
+
+        contentPanel.add(quickBookingPanel, "BOOKING");
 
         contentPanel.add(homePanel, "HOME");
         contentPanel.add(authPanel, "AUTH");
         contentPanel.add(moviePanel, "MOVIES");
-        contentPanel.add(createPlaceholderPanel("예매 화면"), "BOOKING");
+//        contentPanel.add(bookingPanel, "BOOKING");
+//        contentPanel.add(createPlaceholderPanel("예매 화면"), "BOOKING");
         contentPanel.add(createPlaceholderPanel("예매 내역 화면"), "HISTORY");
 
         rootPanel.add(contentPanel, BorderLayout.CENTER);
