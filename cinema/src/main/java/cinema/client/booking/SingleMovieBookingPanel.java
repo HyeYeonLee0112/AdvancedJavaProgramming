@@ -597,21 +597,18 @@ public class SingleMovieBookingPanel extends JPanel {
         boolean hasOfficialUrl = url != null && (url.startsWith("https://") || url.startsWith("http://"));
         if (hasOfficialUrl) {
             JButton officialInfo = new JButton("공식 영화 정보");
-            officialInfo.addActionListener(e -> openOfficialMoviePage(officialInfo, url));
+            officialInfo.addActionListener(e -> {
+                try {
+                    Desktop.getDesktop().browse(URI.create(url));
+                } catch (IOException | UnsupportedOperationException | IllegalArgumentException | SecurityException ex) {
+                    JOptionPane.showMessageDialog(officialInfo, "공식 영화 정보 페이지를 열 수 없습니다.");
+                }
+            });
             description.add(officialInfo, BorderLayout.SOUTH);
         }
         content.add(description, BorderLayout.CENTER);
         JOptionPane.showOptionDialog(this, content, movie.title() + " - 상세정보", JOptionPane.DEFAULT_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, new String[]{"닫기"}, "닫기");
-    }
-
-    // 기본 브라우저로 공식 영화 정보 페이지를 열고 실패하면 상세 창에서 안내함
-    private void openOfficialMoviePage(Component parent, String url) {
-        try {
-            Desktop.getDesktop().browse(URI.create(url));
-        } catch (IOException | UnsupportedOperationException | IllegalArgumentException | SecurityException ex) {
-            JOptionPane.showMessageDialog(parent, "공식 영화 정보 페이지를 열 수 없습니다.");
-        }
     }
 
     private void updateSideMovieInfo(MovieSummary movie) {
