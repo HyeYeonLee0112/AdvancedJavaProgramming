@@ -856,4 +856,11 @@ public class QuickBookingPanel extends JPanel {
                     "서버 오류가 발생했습니다.";
         };
     }
+    public ShowtimeSummary getSelectedShowtime() {
+        return selectedShowtime;
+    }
+
+    public MovieSummary getSelectedMovie() {
+        return selectedShowtime == null ? null : movieMap.get(selectedShowtime.movieId());
+    }
 }

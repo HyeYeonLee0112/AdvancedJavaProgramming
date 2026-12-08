@@ -23,6 +23,9 @@ import cinema.client.home.HomePanel;
 import cinema.client.movie.MoviePanel;
 import cinema.client.booking.SingleMovieBookingPanel;
 import cinema.client.booking.BookingConfirmPanel;
+import cinema.client.booking.QuickBookingPanel;
+import cinema.client.booking.PaymentPanel;
+import cinema.client.seat.SeatPanel.SeatSelectionResult;
 import cinema.client.seat.SeatPanel;
 import cinema.client.transport.AuthClient;
 import cinema.client.transport.MovieClient;
@@ -81,31 +84,64 @@ public class ClientMain extends JFrame {
             );
         }
 
+        final boolean[] isLoggedIn = {false};
+        final SeatSelectionResult[] pendingPaymentSelection = {null};
+        final PaymentPanel[] paymentPanelHolder = new PaymentPanel[1];
+
         AuthPanel authPanel = new AuthPanel(authClient, result -> {
+            isLoggedIn[0] = true;
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
-            showPage("HOME");
+            if (pendingPaymentSelection[0] != null) {
+                SeatSelectionResult pending = pendingPaymentSelection[0];
+                pendingPaymentSelection[0] = null;
+                paymentPanelHolder[0].setPaymentData(pending);
+                showPage("PAYMENT");
+            } else {
+                showPage("HOME");
+            }
         });
 
         
         // 예매 내용 확인 창
+        paymentPanelHolder[0] = new PaymentPanel(
+                paymentResult -> {
+                    JOptionPane.showMessageDialog(
+                            frame,
+                            "예매가 완료되었습니다!\n예매번호: " + paymentResult.bookingNumber()
+                    );
+                    showPage("HOME");
+                },
+                () -> {
+                    showPage("CONFIRM");
+                }
+        );
+        PaymentPanel paymentPanel = paymentPanelHolder[0];
+        contentPanel.add(paymentPanel, "PAYMENT");
+
         BookingConfirmPanel bookingConfirmPanel = new BookingConfirmPanel(
                 () -> {
-                    // '좌석 수정' 클릭 시 이전 좌석 선택 화면으로 복귀
                     showPage("SEAT");
                 },
                 confirmedResult -> {
-                    // 추후 S07 모의 결제 화면으로 전달
-                    System.out.println("모의 결제로 이동 - 최종금액: " + confirmedResult.totalPrice());
+                    if (!isLoggedIn[0]) {
+                        pendingPaymentSelection[0] = confirmedResult;
+                        JOptionPane.showMessageDialog(frame, "결제를 진행하려면 먼저 로그인해 주세요.");
+                        showPage("AUTH");
+                        return;
+                    }
+                    paymentPanel.setPaymentData(confirmedResult);
+                    showPage("PAYMENT");
                 }
         );
         
+        final String[] previousShowtimePage = {"MOVIE_SHOWTIME"};
         SeatPanel seatPanel = new SeatPanel(
                 selectionResult -> {
                     bookingConfirmPanel.setBookingData(selectionResult);
                     showPage("CONFIRM");
                 },
                 () -> {
-                    showPage("MOVIE_SHOWTIME");
+                    showPage(previousShowtimePage[0]);
                 }
         );
         
@@ -115,8 +151,9 @@ public class ClientMain extends JFrame {
                 movieClient,
                 movies,
                 showtimeId -> {
-                    ShowtimeSummary chosenShowtime = singlePanelHolder[0].getSelectedShowtime();
+                	ShowtimeSummary chosenShowtime = singlePanelHolder[0].getSelectedShowtime();
                     MovieSummary chosenMovie = singlePanelHolder[0].getSelectedMovie();
+                    previousShowtimePage[0] = "MOVIE_SHOWTIME";
                     seatPanel.loadShowtime(chosenMovie, chosenShowtime);
                     showPage("SEAT");
                 }
@@ -155,15 +192,19 @@ public class ClientMain extends JFrame {
         contentPanel.add(singleMovieBookingPanel, "MOVIE_SHOWTIME");
         
 //        BookingPanel bookingPanel = new BookingPanel(movieClient, today, openSeats)
-        QuickBookingPanel quickBookingPanel =
-                new QuickBookingPanel(
-                        movieClient,
-                        movies,
-                        showtimeId -> {
-                            // 추후 좌석 선택 화면 연결
-                            System.out.println("선택한 회차 ID: " + showtimeId);
-                        }
-                );
+        final QuickBookingPanel[] quickPanelHolder = new QuickBookingPanel[1];
+        quickPanelHolder[0] = new QuickBookingPanel(
+                movieClient,
+                movies,
+                showtimeId -> {
+                    ShowtimeSummary chosenShowtime = quickPanelHolder[0].getSelectedShowtime();
+                    MovieSummary chosenMovie = quickPanelHolder[0].getSelectedMovie();
+                    previousShowtimePage[0] = "BOOKING";
+                    seatPanel.loadShowtime(chosenMovie, chosenShowtime);
+                    showPage("SEAT");
+                }
+        );
+        QuickBookingPanel quickBookingPanel = quickPanelHolder[0];
         
         contentPanel.add(quickBookingPanel, "BOOKING");
         contentPanel.add(bookingConfirmPanel, "CONFIRM");
