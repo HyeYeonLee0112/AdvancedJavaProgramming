@@ -298,7 +298,7 @@ public class HomePanel extends JPanel {
         };
 
         posterPanel.setOpaque(false);
-        posterPanel.setPreferredSize(new Dimension(220, 330));
+        posterPanel.setPreferredSize(new Dimension(160, 240));
 
         // 관람등급 배지
         RoundedPanel badge = new RoundedPanel(

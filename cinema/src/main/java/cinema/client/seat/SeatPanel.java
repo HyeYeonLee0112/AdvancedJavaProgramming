@@ -1,4 +1,4 @@
-package cinema.client.auth;
+package cinema.client.seat;
 
 public class SeatPanel {
 

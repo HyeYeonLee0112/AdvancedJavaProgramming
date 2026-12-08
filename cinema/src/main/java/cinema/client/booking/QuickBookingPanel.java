@@ -25,33 +25,23 @@ import java.util.function.LongConsumer;
 
 public class QuickBookingPanel extends JPanel {
     private static final ZoneId CINEMA_ZONE = ZoneId.of("Asia/Seoul");
-
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
-    
     private static final DateTimeFormatter DATE_FORMAT_2 =
             DateTimeFormatter.ofPattern("YYYY-MM-dd (E)", Locale.KOREAN); // 2026-12-08 (화)
-
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm");
-
     private final MovieClient movieClient;
     private final List<MovieSummary> movies;
     private final LongConsumer openSeats;
-
     private LocalDate selectedDate;
     private TimeBand selectedTimeBand = TimeBand.ALL;
-
     private ShowtimeSummary selectedShowtime;
-
     private SwingWorker<ShowtimeListResult, Void> activeLoad;
-
     private final JPanel schedulePanel = new JPanel();
     private final JScrollPane scheduleScroll =
             new JScrollPane(schedulePanel);
-
     private final JLabel statusLabel = new JLabel("상영 일정을 불러오는 중입니다.");
-
     private final JLabel selectedTitle = new JLabel("영화를 선택해 주세요.");
     private final JLabel selectedRating = new JLabel("");
     private final JLabel selectedGenre = new JLabel("");
@@ -59,22 +49,14 @@ public class QuickBookingPanel extends JPanel {
     private final JLabel selectedDateLabel = new JLabel("");
     private final JLabel selectedTime = new JLabel("");
     private final JLabel selectedHall = new JLabel("");
-
     private final JLabel posterLabel = new JLabel();
-
     private final JButton seatButton = new JButton("좌석 선택");
-
     private final ButtonGroup showtimeGroup = new ButtonGroup();
-
     private ButtonGroup dateGroup;
-
     private JPanel dateButtonPanel;
-
     private final Map<Long, MovieSummary> movieMap = new HashMap<>();
-
     private final Map<Long, JToggleButton> showtimeButtonMap =
             new HashMap<>();
-
     private JPanel selectionPanel;
 
     public QuickBookingPanel(
@@ -277,7 +259,6 @@ public class QuickBookingPanel extends JPanel {
     // =====================================================
 
     private JPanel createSelectionArea() {
-
         JPanel panel = new JPanel(new BorderLayout(0, 14));
 
         panel.setBackground(Color.WHITE);
@@ -297,9 +278,10 @@ public class QuickBookingPanel extends JPanel {
         );
 
         JLabel title = createSectionLabel("선택 내역");
+//        title.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         posterLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        posterLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+//        posterLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         selectedTitle.setFont(new Font(UI.FONT, Font.BOLD, 15));
         selectedTitle.setForeground(UI.COLOR_TEXT_MAIN);
@@ -336,7 +318,7 @@ public class QuickBookingPanel extends JPanel {
 
         content.add(selectedTitle);
         content.add(Box.createVerticalStrut(7));
-
+        
         content.add(selectedRating);
         content.add(Box.createVerticalStrut(4));
 
@@ -364,7 +346,7 @@ public class QuickBookingPanel extends JPanel {
         seatButton.setBorderPainted(false);
         seatButton.setPreferredSize(new Dimension(190, 42));
         seatButton.setEnabled(false);
-
+        
         seatButton.addActionListener(e -> {
 
             if (selectedShowtime != null && openSeats != null) {
@@ -374,85 +356,83 @@ public class QuickBookingPanel extends JPanel {
 
         panel.add(content, BorderLayout.CENTER);
         panel.add(seatButton, BorderLayout.SOUTH);
-
+        
         return panel;
     }
+    
+    
+
+	private JPanel createSelectionInfoRow(String labelText, JLabel valueLabel) {
+	
+	    JPanel row = new JPanel(new BorderLayout());
+	    row.setOpaque(false);
+	    row.setAlignmentX(Component.LEFT_ALIGNMENT);
+	
+	    JLabel label = new JLabel(labelText);
+	    label.setFont(UI.FONT_BODY);
+	    label.setForeground(UI.COLOR_TEXT_SUB);
+	
+	    valueLabel.setFont(UI.FONT_BODY);
+	    valueLabel.setForeground(UI.COLOR_TEXT_MAIN);
+	    valueLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+	
+	    row.add(label, BorderLayout.WEST);
+	    row.add(valueLabel, BorderLayout.EAST);
+	
+	    return row;
+	}
 
     // =====================================================
     // API 상영 일정 조회
     // =====================================================
 
     private void loadShowtimes(LocalDate date) {
-
         selectedDate = date;
-
         if (activeLoad != null) {
             activeLoad.cancel(true);
         }
-
         clearSelection();
-
         schedulePanel.removeAll();
         schedulePanel.revalidate();
         schedulePanel.repaint();
-
         statusLabel.setText("상영 일정을 불러오는 중입니다.");
-
         activeLoad = new SwingWorker<>() {
-
             @Override
             protected ShowtimeListResult doInBackground() {
-
                 return movieClient.listShowtimes(
                         new ShowtimeQuery(null, date, TimeBand.ALL)
                 );
             }
-
             @Override
             protected void done() {
-
                 if (activeLoad != this) {
                     return;
                 }
-
                 try {
-
                     ShowtimeListResult result = get();
-
                     if (result.success()) {
-
                         activeShowtimes = new ArrayList<>(
                                 result.showtimes()
                         );
-
                         displayShowtimes(activeShowtimes);
-
                     } else {
-
                         statusLabel.setText(
                                 errorMessage(result.errorCode())
                         );
                     }
-
                 } catch (InterruptedException ex) {
-
                     Thread.currentThread().interrupt();
-
                 } catch (ExecutionException ex) {
-
                     statusLabel.setText(
                             "상영 일정을 불러오지 못했습니다."
                     );
-
                 } finally {
-
                     if (activeLoad == this) {
                         activeLoad = null;
                     }
                 }
             }
         };
-
         activeLoad.execute();
     }
 
@@ -461,59 +441,40 @@ public class QuickBookingPanel extends JPanel {
     // =====================================================
 
     private void displayShowtimes(List<ShowtimeSummary> showtimes) {
-
         schedulePanel.removeAll();
-
         showtimeButtonMap.clear();
-
         List<ShowtimeSummary> filtered = new ArrayList<>();
-
         for (ShowtimeSummary showtime : showtimes) {
-
             if (matchesTimeBand(showtime)) {
                 filtered.add(showtime);
             }
         }
-
         Map<Long, List<ShowtimeSummary>> grouped = new LinkedHashMap<>();
-
         for (ShowtimeSummary showtime : filtered) {
-
             grouped.computeIfAbsent(
                     showtime.movieId(),
                     key -> new ArrayList<>()
             ).add(showtime);
         }
-
         if (filtered.isEmpty()) {
-
             JLabel empty = new JLabel(
                     "해당 시간대에 상영 일정이 없습니다."
             );
-
             empty.setForeground(UI.COLOR_TEXT_SUB);
             empty.setBorder(new EmptyBorder(25, 5, 25, 5));
-
             schedulePanel.add(empty);
-
         } else {
-
         	for (List<ShowtimeSummary> movieShowtimes : grouped.values()) {
-
         	    schedulePanel.add(createMovieRow(movieShowtimes));
-
         	    schedulePanel.add(Box.createVerticalStrut(10));
         	}
         }
-
         statusLabel.setText(
                 "영화 " + grouped.size() + "편  ·  회차 "
                         + filtered.size() + "개"
         );
-
         schedulePanel.revalidate();
         schedulePanel.repaint();
-
         scheduleScroll.getViewport().setViewPosition(
                 new Point(0, 0)
         );
@@ -525,7 +486,6 @@ public class QuickBookingPanel extends JPanel {
 
     private boolean matchesTimeBand(ShowtimeSummary showtime) {
         int hour = showtime.startsAt().getHour();
-
         return switch (selectedTimeBand) { 
             case ALL -> true;
             case MORNING ->
@@ -627,17 +587,14 @@ public class QuickBookingPanel extends JPanel {
 
     private JToggleButton createShowtimeButton(ShowtimeSummary showtime) {
         String start = showtime.startsAt().format(TIME_FORMAT);
-        String end = showtime.endsAt().format(TIME_FORMAT);
 
         String availability;
 
         switch (showtime.status()) {
             case AVAILABLE ->
-                    availability = "잔여 "
-                            + showtime.remainingSeats()
-                            + "/" + showtime.totalSeats() + "석";
+                    availability = showtime.remainingSeats() + "석";
             case CLOSED ->
-                    availability = "상영 종료";
+                    availability = "종료";
             case SOLD_OUT ->
                     availability = "매진";
             default ->
@@ -652,27 +609,29 @@ public class QuickBookingPanel extends JPanel {
                 showtime.status() == ShowtimeStatus.AVAILABLE
                         && !past;
 
-        String buttonText = "<html><center>"
-                + "<b>" + start + "</b>"
-                + "<br><font size='2'>~ " + end + "</font>"
-                + "<br><font size='2'>" + availability + "</font>"
-                + "<br><font size='2'>"
+        String buttonText = start + "  "
                 + showtime.auditoriumName()
-                + "</font>"
-                + "</center></html>";
+                + "  /  " + availability;
 
         JToggleButton button = new JToggleButton(buttonText) {
             @Override
             protected void paintComponent(Graphics g) {
-                g.setColor(getBackground());
-                g.fillRect(0, 0, getWidth(), getHeight());
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(
+                        RenderingHints.KEY_ANTIALIASING,
+                        RenderingHints.VALUE_ANTIALIAS_ON
+                );
+                g2.setColor(getBackground());
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
+                g2.dispose();
                 super.paintComponent(g);
             }
         };
 
-        button.setFont(new Font(UI.FONT, Font.PLAIN, 11));
-        button.setPreferredSize(new Dimension(145, 70));
+        button.setFont(new Font(UI.FONT, Font.BOLD, 12));
+        button.setPreferredSize(new Dimension(138, 38));
         button.setFocusPainted(false);
+
         button.setContentAreaFilled(false);
         button.setOpaque(false);
         button.setBackground(Color.WHITE);
@@ -687,20 +646,21 @@ public class QuickBookingPanel extends JPanel {
         if (!available) {
             button.setBackground(UI.COLOR_DISABLED_BTN);
             button.setForeground(UI.COLOR_TEXT_SUB);
-
         } else {
             button.setCursor(
                     Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             );
         }
-        
+
         button.addItemListener(e -> {
-        	if (button.isSelected()) {
+            if (button.isSelected()) {
                 button.setBackground(UI.COLOR_SELECTED_BTN);
-                button.setForeground(UI.COLOR_PRIMARY);
+                button.setForeground(UI.COLOR_RED_BTN);
+                button.setBorder(new LineBorder(UI.COLOR_RED_BTN, 1, true));
             } else {
                 button.setBackground(Color.WHITE);
                 button.setForeground(UI.COLOR_TEXT_MAIN);
+                button.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
             }
         });
 
@@ -712,6 +672,7 @@ public class QuickBookingPanel extends JPanel {
 
         showtimeGroup.add(button);
         showtimeButtonMap.put(showtime.showtimeId(), button);
+
         return button;
     }
 

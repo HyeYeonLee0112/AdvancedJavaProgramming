@@ -21,6 +21,7 @@ import cinema.client.auth.NavBarPanel;
 import cinema.client.booking.QuickBookingPanel;
 import cinema.client.home.HomePanel;
 import cinema.client.movie.MoviePanel;
+import cinema.client.booking.SingleMovieBookingPanel;
 import cinema.client.transport.AuthClient;
 import cinema.client.transport.MovieClient;
 import cinema.client.transport.SocketAuthClient;
@@ -81,46 +82,46 @@ public class ClientMain extends JFrame {
             showPage("HOME");
         });
         
+        // 개별 영화 예매 탭
+        SingleMovieBookingPanel singleMovieBookingPanel = new SingleMovieBookingPanel(
+                movieClient,
+                movies,
+                showtimeId -> {
+                    // 추후 좌석 선택 화면 연결
+                    System.out.println("선택한 회차 ID: " + showtimeId);
+                }
+        );
+
         // 영화 탭
         MoviePanel moviePanel = new MoviePanel(
                 movies,
                 movieSummary -> {
-                    MovieDetailResult result =
-                            movieClient.getMovie(movieSummary.movieId());
-
-                    if (result.success()) {
-                        return result.movie();
-                    }
-
-                    return null;
+                    MovieDetailResult result = movieClient.getMovie(movieSummary.movieId());
+                    return result.success() ? result.movie() : null;
                 },
                 selectedMovie -> {
-                    // 추후 예매 패널에 선택한 영화 전달
-                    showPage("BOOKING");
+                    showPage("MOVIE_SHOWTIME");
                 }
         );
 
-        // 각 화면 등록
-        // 홈 탭
+        // 3. HomePanel 콜백 수정
         HomePanel homePanel = new HomePanel(
                 movies,
                 movieSummary -> {
-                    MovieDetailResult result =
-                            movieClient.getMovie(movieSummary.movieId());
-
-                    if (result.success()) {
-                        return result.movie();
-                    }
-
-                    return null;
+                    MovieDetailResult result = movieClient.getMovie(movieSummary.movieId());
+                    return result.success() ? result.movie() : null;
                 },
                 selectedMovie -> {
-                    showPage("BOOKING");
+                	singleMovieBookingPanel.selectMovie(selectedMovie);
+                    showPage("MOVIE_SHOWTIME");
                 },
                 () -> {
                     showPage("MOVIES");
                 }
         );
+
+        // 4. CardLayout에 등록
+        contentPanel.add(singleMovieBookingPanel, "MOVIE_SHOWTIME");
         
 //        BookingPanel bookingPanel = new BookingPanel(movieClient, today, openSeats)
         QuickBookingPanel quickBookingPanel =
