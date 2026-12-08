@@ -63,7 +63,7 @@ public final class LoginPanel extends JPanel {
         
         // 좌측 패널
         JPanel leftPanel = new JPanel(new BorderLayout());
-        AuthPanel.addPanel(leftPanel, 100);
+        UI.addPanel(leftPanel, 100);
         leftPanel.setBackground(new Color(24, 33, 49));
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
         
@@ -80,7 +80,7 @@ public final class LoginPanel extends JPanel {
         
         // 우측 로그인 패널
         JPanel rightPanel = new JPanel(new GridBagLayout());
-        AuthPanel.addPanel(rightPanel, 460);
+        UI.addPanel(rightPanel, 460);
         rightPanel.setPreferredSize(new Dimension(0, 0));
         
         // -> 로그인 패널 안에 정보 기입 칸들
@@ -89,16 +89,16 @@ public final class LoginPanel extends JPanel {
         loginPanel.setBackground(Color.WHITE);
         
         // 입력칸
-		AuthPanel.addField(loginPanel, "이메일", email);
-		AuthPanel.addField(loginPanel, "비밀번호", password);
+        UI.addField(loginPanel, "이메일", email);
+        UI.addField(loginPanel, "비밀번호", password);
 		
 		// 로그인 버튼
 		loginButton.setBackground(new Color(184, 37, 62));
 		loginButton.setForeground(Color.WHITE);
-		AuthPanel.addButton(loginPanel, loginButton);
+		UI.addButton(loginPanel, loginButton);
 		
 		// 회원가입으로 버튼
-		AuthPanel.addButton(loginPanel, signUpButton);
+		UI.addButton(loginPanel, signUpButton);
 		signUpButton.setFont(new Font("Malgun Gothic", Font.BOLD, 12));
 		
 		rightPanel.add(loginPanel);
