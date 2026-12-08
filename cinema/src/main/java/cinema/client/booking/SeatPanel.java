@@ -1,4 +1,4 @@
-package cinema.client.seat;
+package cinema.client.booking;
 
 import cinema.client.auth.UI;
 import cinema.dto.movie.MovieSummary;
@@ -67,7 +67,9 @@ public class SeatPanel extends JPanel {
 
     // 좌석 상태
     private final Set<String> occupiedSeats = new HashSet<>();
-    private final Set<String> selectedSeats = new LinkedHashSet<>();
+    private final Map<Long, Set<String>> bookedSeatsByShowtime = new HashMap<>();
+    private final List<String> selectedSeats = new ArrayList<>();
+//    private final Set<String> selectedSeats = new LinkedHashSet<>();
     private final Map<String, JToggleButton> seatButtonMap = new HashMap<>();
 
     // 좌측 인원 UI
@@ -152,6 +154,9 @@ public class SeatPanel extends JPanel {
                 : List.of("B3", "B4", "C6", "D2", "D7", "E5");
 
         occupiedSeats.addAll(dummyOccupied);
+        if (bookedSeatsByShowtime.containsKey(showtimeId)) {
+            occupiedSeats.addAll(bookedSeatsByShowtime.get(showtimeId));
+        }
 
         for (Map.Entry<String, JToggleButton> entry : seatButtonMap.entrySet()) {
             String seatCode = entry.getKey();
@@ -924,5 +929,27 @@ public class SeatPanel extends JPanel {
         ImageIcon original = new ImageIcon(url);
         Image scaled = original.getImage().getScaledInstance(w, h, Image.SCALE_SMOOTH);
         target.setIcon(new ImageIcon(scaled));
+    }
+
+    public void markSeatsBooked(long showtimeId, List<String> seats) {
+        if (seats == null || seats.isEmpty()) {
+            return;
+        }
+        bookedSeatsByShowtime
+                .computeIfAbsent(showtimeId, k -> new HashSet<>())
+                .addAll(seats);
+    }
+
+    public void releaseBookedSeats(long showtimeId, List<String> seats) {
+        if (seats == null || seats.isEmpty()) {
+            return;
+        }
+        Set<String> set = bookedSeatsByShowtime.get(showtimeId);
+        if (set != null) {
+            set.removeAll(seats);
+        }
+        if (currentShowtime != null && currentShowtime.showtimeId() == showtimeId) {
+            loadSeatMap(showtimeId);
+        }
     }
 }
