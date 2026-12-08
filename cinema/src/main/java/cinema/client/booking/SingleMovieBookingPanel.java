@@ -876,4 +876,7 @@ public class SingleMovieBookingPanel extends JPanel {
             return false;
         }
     }
+    
+    public ShowtimeSummary getSelectedShowtime() { return selectedShowtime; }
+    public MovieSummary getSelectedMovie() { return selectedMovie; }
 }

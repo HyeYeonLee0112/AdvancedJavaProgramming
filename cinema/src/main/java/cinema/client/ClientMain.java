@@ -22,6 +22,7 @@ import cinema.client.booking.QuickBookingPanel;
 import cinema.client.home.HomePanel;
 import cinema.client.movie.MoviePanel;
 import cinema.client.booking.SingleMovieBookingPanel;
+import cinema.client.seat.SeatPanel;
 import cinema.client.transport.AuthClient;
 import cinema.client.transport.MovieClient;
 import cinema.client.transport.SocketAuthClient;
@@ -29,6 +30,7 @@ import cinema.client.transport.SocketMovieClient;
 import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.ShowtimeSummary;
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -82,15 +84,34 @@ public class ClientMain extends JFrame {
             showPage("HOME");
         });
         
+        SeatPanel seatPanel = new SeatPanel(
+                selectionResult -> {
+                    // 추후 S06 내용 확인(BookingConfirmPanel) 화면으로 전달
+                    System.out.println("선택 좌석: " + selectionResult.selectedSeats()
+                            + " / 결제금액: " + selectionResult.totalPrice());
+                },
+                () -> {
+                    // '회차 변경' 버튼 클릭 시 이전 회차 선택 화면으로 복귀
+                    showPage("MOVIE_SHOWTIME");
+                }
+        );
+
+        // 3. CardLayout에 등록
+        contentPanel.add(seatPanel, "SEAT");
+        
         // 개별 영화 예매 탭
-        SingleMovieBookingPanel singleMovieBookingPanel = new SingleMovieBookingPanel(
+        final SingleMovieBookingPanel[] singlePanelHolder = new SingleMovieBookingPanel[1];
+        singlePanelHolder[0] = new SingleMovieBookingPanel(
                 movieClient,
                 movies,
                 showtimeId -> {
-                    // 추후 좌석 선택 화면 연결
-                    System.out.println("선택한 회차 ID: " + showtimeId);
+                    ShowtimeSummary chosenShowtime = singlePanelHolder[0].getSelectedShowtime();
+                    MovieSummary chosenMovie = singlePanelHolder[0].getSelectedMovie();
+                    seatPanel.loadShowtime(chosenMovie, chosenShowtime);
+                    showPage("SEAT");
                 }
         );
+        SingleMovieBookingPanel singleMovieBookingPanel = singlePanelHolder[0];
 
         // 영화 탭
         MoviePanel moviePanel = new MoviePanel(
