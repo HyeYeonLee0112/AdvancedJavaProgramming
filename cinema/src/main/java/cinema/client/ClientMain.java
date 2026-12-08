@@ -25,6 +25,7 @@ import cinema.client.booking.SingleMovieBookingPanel;
 import cinema.client.booking.BookingConfirmPanel;
 import cinema.client.booking.QuickBookingPanel;
 import cinema.client.booking.PaymentPanel;
+import cinema.client.booking.BookingCompletePanel;
 import cinema.client.seat.SeatPanel.SeatSelectionResult;
 import cinema.client.seat.SeatPanel;
 import cinema.client.transport.AuthClient;
@@ -103,13 +104,20 @@ public class ClientMain extends JFrame {
 
         
         // 예매 내용 확인 창
+        BookingCompletePanel bookingCompletePanel = new BookingCompletePanel(
+                () -> {
+                    // 추후 예매 내역 화면 구현 시 연결
+                },
+                () -> {
+                    showPage("MOVIES");
+                }
+        );
+        contentPanel.add(bookingCompletePanel, "COMPLETE");
+
         paymentPanelHolder[0] = new PaymentPanel(
                 paymentResult -> {
-                    JOptionPane.showMessageDialog(
-                            frame,
-                            "예매가 완료되었습니다!\n예매번호: " + paymentResult.bookingNumber()
-                    );
-                    showPage("HOME");
+                    bookingCompletePanel.setCompleteData(paymentResult);
+                    showPage("COMPLETE");
                 },
                 () -> {
                     showPage("CONFIRM");

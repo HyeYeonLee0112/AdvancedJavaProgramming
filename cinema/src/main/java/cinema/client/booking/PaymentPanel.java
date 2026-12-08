@@ -72,6 +72,9 @@ public class PaymentPanel extends JPanel {
     // 우측 하단 버튼
     private final JButton payButton = new JButton("0원 모의 결제");
     private final JButton editSelectionButton = new JButton("선택 내용 수정");
+    
+    // 예매 번호
+    private static int demoSequence = 1;
 
     public PaymentPanel(
             Consumer<PaymentResult> onPaymentSuccess,
@@ -618,7 +621,7 @@ public class PaymentPanel extends JPanel {
             return;
         }
 
-        String bookingNo = "BK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        String bookingNo = String.format("DEMO-%03d", demoSequence++);
         PaymentResult result = new PaymentResult(
                 bookingNo,
                 currentSelection,
