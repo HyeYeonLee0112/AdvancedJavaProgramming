@@ -2,6 +2,8 @@ package cinema.protocol;
 
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatStatus;
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.ShowtimeStatus;
 import cinema.dto.movie.ShowtimeSummary;
@@ -18,6 +20,7 @@ public final class MovieProtocol {
     public static final String LIST_MOVIES = "LIST_MOVIES";
     public static final String GET_MOVIE = "GET_MOVIE";
     public static final String LIST_SHOWTIMES = "LIST_SHOWTIMES";
+    public static final String GET_SEAT_MAP = "GET_SEAT_MAP";
 
     private MovieProtocol() {}
 
@@ -128,5 +131,18 @@ public final class MovieProtocol {
         ShowtimeStatus status = ShowtimeStatus.valueOf(input.readUTF());
         return new ShowtimeSummary(showtimeId, movieId, title, auditorium,
                 startsAt, endsAt, total, remaining, status);
+    }
+
+    // 좌석의 번호·행·열·상태를 규격 순서대로 씀
+    public static void writeSeat(DataOutputStream output, SeatInfo seat) throws IOException {
+        output.writeLong(seat.seatId());
+        output.writeUTF(seat.row());
+        output.writeInt(seat.number());
+        output.writeUTF(seat.status().name());
+    }
+
+    // 서버가 보낸 좌석 한 건을 규격 순서대로 읽음
+    public static SeatInfo readSeat(DataInputStream input) throws IOException {
+        return new SeatInfo(input.readLong(), input.readUTF(), input.readInt(), SeatStatus.valueOf(input.readUTF()));
     }
 }
