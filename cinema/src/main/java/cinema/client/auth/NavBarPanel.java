@@ -20,12 +20,19 @@ public class NavBarPanel extends JPanel {
 
     private final Map<String, JButton> navButtons = new LinkedHashMap<>();
     private final Consumer<String> onNavigate;
+    private final Runnable onLogout;
+
+    private final JLabel userNameLabel = new JLabel();
+    private JButton loginButton;
+    private JButton signupButton;
+    private JButton logoutButton;
 
     /**
      * @param onNavigate 메뉴 클릭 시 이동할 화면 키("HOME", "MOVIES" 등)를 전달받는 콜백
      */
-    public NavBarPanel(Consumer<String> onNavigate) {
+    public NavBarPanel(Consumer<String> onNavigate, Runnable onLogout) {
         this.onNavigate = onNavigate;
+        this.onLogout = onLogout;
 
         setLayout(new BorderLayout());
         setBackground(COLOR_NAV_BG);
@@ -56,12 +63,55 @@ public class NavBarPanel extends JPanel {
         // 우측 회원/내역 메뉴
         JPanel rightPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 14));
         rightPanel.setOpaque(false);
+
+        loginButton = createNavButton("로그인", "AUTH");
+        signupButton = createNavButton("회원가입", "AUTH");
+
+        userNameLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        userNameLabel.setForeground(new Color(203, 213, 225));
+        userNameLabel.setBorder(new EmptyBorder(0, 6, 0, 4));
+        userNameLabel.setVisible(false);
+
+        logoutButton = new JButton("로그아웃");
+        logoutButton.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        logoutButton.setForeground(Color.WHITE);
+        logoutButton.setBackground(COLOR_DARK_BTN);
+        logoutButton.setFocusPainted(false);
+        logoutButton.setBorder(new EmptyBorder(6, 14, 6, 14));
+        logoutButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        logoutButton.putClientProperty("JButton.buttonType", "borderless");
+        logoutButton.setVisible(false);
+        logoutButton.addActionListener(e -> {
+            if (this.onLogout != null) {
+                this.onLogout.run();
+            }
+        });
+
         rightPanel.add(createNavButton("예매 내역", "HISTORY"));
-        rightPanel.add(createNavButton("로그인", "AUTH"));
-        rightPanel.add(createNavButton("회원가입", "AUTH"));
+        rightPanel.add(loginButton);
+        rightPanel.add(signupButton);
+        rightPanel.add(userNameLabel);
+        rightPanel.add(logoutButton);
 
         add(leftPanel, BorderLayout.WEST);
         add(rightPanel, BorderLayout.EAST);
+    }
+
+    /**
+     * 로그인/로그아웃 상태에 따라 우측 Nav 바 UI를 전환
+     */
+    public void setLoggedInUser(String displayName) {
+        boolean loggedIn = displayName != null && !displayName.isBlank();
+
+        loginButton.setVisible(!loggedIn);
+        signupButton.setVisible(!loggedIn);
+
+        userNameLabel.setText(loggedIn ? displayName + "님" : "");
+        userNameLabel.setVisible(loggedIn);
+        logoutButton.setVisible(loggedIn);
+
+        revalidate();
+        repaint();
     }
 
     private JButton createNavButton(String text, String pageKey) {

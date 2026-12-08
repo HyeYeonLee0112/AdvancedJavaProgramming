@@ -43,6 +43,7 @@ public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
     private static JPanel contentPanel;
     private static NavBarPanel navBarPanel;
+    private static String currentPageKey = "HOME";
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(ClientMain::showWindow);
@@ -64,15 +65,31 @@ public class ClientMain extends JFrame {
         final SeatSelectionResult[] pendingPaymentSelection = {null};
         final PaymentPanel[] paymentPanelHolder = new PaymentPanel[1];
 
-        navBarPanel = new NavBarPanel(page -> {
-            if ("HISTORY".equals(page) && !isLoggedIn[0]) {
-                pendingPageAfterLogin[0] = "HISTORY";
-                JOptionPane.showMessageDialog(frame, "예매 내역을 조회하려면 먼저 로그인해 주세요.");
-                showPage("AUTH");
-                return;
-            }
-            showPage(page);
-        });
+        navBarPanel = new NavBarPanel(
+                page -> {
+                    if ("HISTORY".equals(page) && !isLoggedIn[0]) {
+                        pendingPageAfterLogin[0] = "HISTORY";
+                        JOptionPane.showMessageDialog(frame, "예매 내역을 조회하려면 먼저 로그인해 주세요.");
+                        showPage("AUTH");
+                        return;
+                    }
+                    showPage(page);
+                },
+                () -> {
+                    isLoggedIn[0] = false;
+                    pendingPaymentSelection[0] = null;
+                    pendingPageAfterLogin[0] = null;
+                    navBarPanel.setLoggedInUser(null);
+                    JOptionPane.showMessageDialog(frame, "로그아웃됐어요.");
+
+                    if ("PAYMENT".equals(currentPageKey)
+                            || "COMPLETE".equals(currentPageKey)
+                            || "HISTORY".equals(currentPageKey)) {
+                        showPage("HOME");
+                    }
+                }
+        );
+        
         rootPanel.add(navBarPanel, BorderLayout.NORTH);
 
         cardLayout = new CardLayout();
@@ -102,6 +119,7 @@ public class ClientMain extends JFrame {
 
         AuthPanel authPanel = new AuthPanel(authClient, result -> {
             isLoggedIn[0] = true;
+            navBarPanel.setLoggedInUser(result.displayName());
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
             if (pendingPaymentSelection[0] != null) {
                 SeatSelectionResult pending = pendingPaymentSelection[0];
@@ -267,6 +285,7 @@ public class ClientMain extends JFrame {
     }
 
     public static void showPage(String pageKey) {
+        currentPageKey = pageKey;
         cardLayout.show(contentPanel, pageKey);
         navBarPanel.setActivePage(pageKey);
     }
