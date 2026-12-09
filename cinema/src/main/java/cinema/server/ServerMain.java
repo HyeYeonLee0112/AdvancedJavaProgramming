@@ -86,6 +86,7 @@ public final class ServerMain {
                 case MovieProtocol.LIST_MOVIES -> movieHandler.listMovies(output);
                 case MovieProtocol.GET_MOVIE -> movieHandler.getMovie(input, output);
                 case MovieProtocol.LIST_SHOWTIMES -> movieHandler.listShowtimes(input, output);
+                case MovieProtocol.GET_SEAT_MAP -> movieHandler.getSeatMap(input, output);
                 case BookingProtocol.GET_QUOTE -> quoteHandler.getQuote(input, output);
                 case BookingProtocol.HOLD_SEATS -> holdHandler.holdSeats(input, output);
                 default -> {
