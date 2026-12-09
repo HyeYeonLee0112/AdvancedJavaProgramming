@@ -5,6 +5,9 @@ import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatMapErrorCode;
+import cinema.dto.movie.SeatMapResult;
 import cinema.dto.movie.ShowtimeListResult;
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.ShowtimeSummary;
@@ -151,5 +154,45 @@ public final class SocketMovieClient implements MovieClient {
     // 실패 이유와 빈 회차 목록을 화면에 전달함
     private static ShowtimeListResult showtimeFailure(MovieErrorCode error) {
         return new ShowtimeListResult(false, List.of(), error);
+    }
+
+    // 회차 번호를 보내고 좌석 배치 또는 실패 이유를 읽어 화면에 전달함
+    @Override
+    public SeatMapResult getSeatMap(long showtimeId) {
+        boolean invalidId = showtimeId <= 0;
+        if (invalidId) {
+            return SeatMapResult.failure(SeatMapErrorCode.INVALID_INPUT);
+        }
+
+        try (Socket socket = new Socket()) {
+            connect(socket);
+            DataOutputStream output = new DataOutputStream(socket.getOutputStream());
+            output.writeUTF(MovieProtocol.GET_SEAT_MAP);
+            output.writeLong(showtimeId);
+            output.flush();
+
+            DataInputStream input = new DataInputStream(socket.getInputStream());
+            boolean success = input.readBoolean();
+            if (!success) {
+                return SeatMapResult.failure(SeatMapErrorCode.valueOf(input.readUTF()));
+            }
+
+            int count = input.readInt();
+            boolean invalidCount = count < 0;
+            if (invalidCount) {
+                return SeatMapResult.failure(SeatMapErrorCode.SERVER_ERROR);
+            }
+            List<SeatInfo> seats = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                seats.add(MovieProtocol.readSeat(input));
+            }
+            return new SeatMapResult(true, seats, null);
+        } catch (SocketTimeoutException timeout) {
+            return SeatMapResult.failure(SeatMapErrorCode.REQUEST_TIMEOUT);
+        } catch (IOException error) {
+            return SeatMapResult.failure(SeatMapErrorCode.NETWORK_ERROR);
+        } catch (IllegalArgumentException error) {
+            return SeatMapResult.failure(SeatMapErrorCode.SERVER_ERROR);
+        }
     }
 }

@@ -337,7 +337,7 @@ PRD 기준은 이름 1~50자, 비밀번호 12~128자다. 현재 `SignUpPanel`은
 | `MovieClient` | `MovieListResult listMovies()` | 기본순으로 정렬한 `List<MovieSummary>`. `SocketMovieClient`로 소켓 조회 가능 |
 | `MovieClient` | `MovieDetailResult getMovie(long movieId)` | `MovieDetail`. `SocketMovieClient`로 소켓 조회 가능 |
 | `MovieClient` | `ShowtimeListResult listShowtimes(ShowtimeQuery query)` | `List<ShowtimeSummary>` |
-| `MovieClient` | `SeatMapResult getSeatMap(long showtimeId)` | 해당 회차의 `List<SeatInfo>` |
+| `MovieClient` | `SeatMapResult getSeatMap(long showtimeId)` | 로그인 없이 소켓으로 조회 가능. 성공 시 상영관의 고정 좌석 배치와 해당 회차의 점유 상태를 `List<SeatInfo>`로 반환함. 실패 시 `SeatMapErrorCode` 반환 |
 | `BookingClient` | `QuoteResult getQuote(QuoteRequest request)` | `PriceQuote` |
 | `BookingClient` | `CreateBookingResult createBooking(CreateBookingRequest request)` | 성공 시 `BookingDetail`. 좌석 충돌 시 충돌한 좌석 ID, 금액 변경 시 새 `PriceQuote` |
 | `BookingClient` | `MyBookingsResult listMyBookings(String sessionToken)` | 본인 `List<BookingSummary>` |
@@ -356,7 +356,8 @@ PRD 기준은 이름 1~50자, 비밀번호 12~128자다. 현재 `SignUpPanel`은
 | `ShowtimeQuery` | `Long movieId`(비어 있으면 전체), `LocalDate date`(회차 시작일), `TimeBand timeBand`(MVP 1은 `ALL`) |
 | `TimeBand` | `ALL`, `MORNING`, `AFTERNOON`, `EVENING`, `LATE`. 상영 시작 시각으로 구분 |
 | `ShowtimeSummary` | `long showtimeId`, `long movieId`, `String` 영화 제목·상영관 이름, `LocalDateTime` 시작·종료 일시, `int` 전체·잔여 좌석 수, 상태(`AVAILABLE`·`CLOSED`·`SOLD_OUT`) |
-| `SeatInfo` | `long seatId`, `String` 좌석명(`A1` 등)과 행 이름, `int` 열 번호, `boolean` 선택 가능 여부 |
+| `SeatInfo` | `long seatId`, `String row`, `int number`, `SeatStatus status`. `seatName()`으로 좌석명(`A1` 등), `available()`로 선택 가능 여부를 얻음 |
+| `SeatStatus` | `AVAILABLE`은 선택 가능, `HELD`는 만료 전 임시 확보, `CONFIRMED`는 예매 확정. 임시 확보가 만료된 자리는 다시 선택 가능 |
 | `AudienceCounts` | `int general`, `youth`, `senior`, `preferential`. 합계는 네 값을 더해 구함 |
 | `QuoteRequest` | `long showtimeId`, `AudienceCounts audience` |
 | `PriceQuote` | `int` 인당 기본요금·기본 합계·할인액·최종 금액(원), `int` 할인율(%) |
@@ -377,6 +378,7 @@ PRD 기준은 이름 1~50자, 비밀번호 12~128자다. 현재 `SignUpPanel`은
 | --- | --- |
 | `INVALID_INPUT` | 인원 합계나 좌석 수 등을 확인하게 하고 다음 단계로 진행을 막음 |
 | `SESSION_EXPIRED` | 로그인 화면으로 보내고, 예매 중이면 진행 중인 선택과 복귀 목적지를 보관함 |
+| `SHOWTIME_NOT_FOUND` | 조회한 회차가 없다고 안내하고 다른 회차를 고르게 함 |
 | `SHOWTIME_CLOSED` | 회차 목록을 새로 읽고 다른 회차를 고르게 함 |
 | `SEAT_CONFLICT` | 최신 좌석을 조회하고 충돌한 좌석을 선택에서 해제함 |
 | `PAYMENT_DECLINED` | 모의 승인이 거절됐음을 안내하고 다시 시도할 수 있게 함 |
