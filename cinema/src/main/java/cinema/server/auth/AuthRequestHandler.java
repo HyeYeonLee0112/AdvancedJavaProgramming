@@ -8,7 +8,17 @@ import java.io.IOException;
 
 // 소켓에서 인증 요청을 읽고 AuthService가 반환한 결과를 소켓에 씀.
 public final class AuthRequestHandler {
-    private final AuthService authService = new AuthService();
+    private final AuthService authService;
+
+    // 별도로 생성한 핸들러에서도 기존 인증 요청을 처리할 수 있게 함
+    public AuthRequestHandler() {
+        this(new AuthService());
+    }
+
+    // 로그인에서 발급한 세션을 결제 진입 요청도 확인할 수 있도록 인증 서비스를 공유함
+    public AuthRequestHandler(AuthService authService) {
+        this.authService = authService;
+    }
 
     // 이메일, 비밀번호, 표시 이름을 읽어 회원가입을 처리함.
     public void signUp(DataInputStream input, DataOutputStream output) throws IOException {

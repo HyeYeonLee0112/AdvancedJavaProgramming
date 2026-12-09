@@ -3,13 +3,19 @@ package cinema.protocol;
 import cinema.dto.booking.AudienceCounts;
 import cinema.dto.booking.PriceQuote;
 import cinema.dto.booking.QuoteRequest;
+import cinema.dto.booking.SeatHoldRequest;
+import cinema.dto.booking.SeatHoldResult;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
-// 요금 조회 요청과 금액 응답을 같은 순서로 쓰고 읽게 함
+// 요금 조회와 좌석 임시 확보의 소켓 요청·응답 순서를 정함
 public final class BookingProtocol {
     public static final String GET_QUOTE = "GET_QUOTE";
+    public static final String HOLD_SEATS = "HOLD_SEATS";
 
     private BookingProtocol() {}
 
@@ -50,5 +56,38 @@ public final class BookingProtocol {
         int totalAmount = input.readInt();
         int discountRate = input.readInt();
         return new PriceQuote(unitPrice, baseAmount, discountAmount, totalAmount, discountRate);
+    }
+
+    // 로그인 토큰과 결제 시도 번호, 회차·인원·좌석을 읽음
+    public static SeatHoldRequest readSeatHoldRequest(DataInputStream input) throws IOException {
+        String sessionToken = input.readUTF();
+        UUID attemptId = UUID.fromString(input.readUTF());
+        QuoteRequest selection = readQuoteRequest(input);
+        int count = input.readInt();
+        boolean invalidCount = count < 1 || count > SeatHoldRequest.MAX_SEATS;
+        if (invalidCount) {
+            throw new IllegalArgumentException("좌석은 한 번에 1~6개까지 요청할 수 있습니다.");
+        }
+        List<Long> seatIds = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            seatIds.add(input.readLong());
+        }
+        return new SeatHoldRequest(sessionToken, attemptId, selection.showtimeId(), selection.audience(), seatIds);
+    }
+
+    // 성공이면 확보 번호·만료 시각, 실패이면 오류와 충돌 좌석 번호를 씀
+    public static void writeSeatHoldResult(DataOutputStream output, SeatHoldResult result) throws IOException {
+        boolean success = result.success();
+        output.writeBoolean(success);
+        if (success) {
+            output.writeLong(result.holdId());
+            output.writeUTF(result.expiresAt().toString());
+        } else {
+            output.writeUTF(result.errorCode().name());
+            output.writeInt(result.conflictSeatIds().size());
+            for (long seatId : result.conflictSeatIds()) {
+                output.writeLong(seatId);
+            }
+        }
     }
 }
