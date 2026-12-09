@@ -192,6 +192,7 @@ public class ClientMain extends JFrame {
         
         final String[] previousShowtimePage = {"MOVIE_SHOWTIME"};
         SeatPanel seatPanel = new SeatPanel(
+                movieClient,
                 selectionResult -> {
                     bookingConfirmPanel.setBookingData(selectionResult);
                     showPage("CONFIRM");

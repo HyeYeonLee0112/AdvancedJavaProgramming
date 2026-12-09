@@ -1,7 +1,11 @@
 package cinema.client.booking;
 
 import cinema.client.auth.UI;
+import cinema.client.transport.MovieClient;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatMapErrorCode;
+import cinema.dto.movie.SeatMapResult;
 import cinema.dto.movie.ShowtimeSummary;
 
 import javax.swing.*;
@@ -52,7 +56,8 @@ public class SeatPanel extends JPanel {
             int discountAmount,
             String discountDescription
     ) {}
-
+    
+    private final MovieClient movieClient;
     private final Consumer<SeatSelectionResult> onConfirmSelection;
     private final Runnable onBackToShowtimes;
 
@@ -97,9 +102,11 @@ public class SeatPanel extends JPanel {
     private final JButton confirmButton = new JButton("내용 확인");
 
     public SeatPanel(
+    		MovieClient movieClient,
             Consumer<SeatSelectionResult> onConfirmSelection,
             Runnable onBackToShowtimes
     ) {
+    	this.movieClient = movieClient;
         this.onConfirmSelection = onConfirmSelection;
         this.onBackToShowtimes = onBackToShowtimes;
 
@@ -136,7 +143,12 @@ public class SeatPanel extends JPanel {
             sideTimeHallLabel.setText(
                     showtime.startsAt().format(TIME_FORMAT) + "  /  " + showtime.auditoriumName()
             );
-            loadSeatMap(showtime.showtimeId());
+            if (!loadSeatMap(showtime.showtimeId())) {
+                if (onBackToShowtimes != null) {
+                    onBackToShowtimes.run();
+                }
+                return;
+            }
         }
 
         updateAllStates();
@@ -145,15 +157,27 @@ public class SeatPanel extends JPanel {
     /**
      * TODO: 추후 팀원이 좌석 조회 API 구현 시 이 메서드 내부만 서버 호출로 교체
      */
-    private void loadSeatMap(long showtimeId) {
+    /**
+     * 서버에서 회차별 좌석 배치 및 점유 상태를 조회하여 좌석 버튼 상태에 반영
+     */
+    private boolean loadSeatMap(long showtimeId) {
+        SeatMapResult result = movieClient.getSeatMap(showtimeId);
+        if (!result.success()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    toSeatMapErrorMessage(result.errorCode()),
+                    "좌석 조회 실패",
+                    JOptionPane.WARNING_MESSAGE
+            );
+            return false;
+        }
+
         occupiedSeats.clear();
-
-        // 임시 예매 완료 좌석 더미 데이터 (회차 ID에 따라 약간 다르게 시연용 배치)
-        List<String> dummyOccupied = (showtimeId % 2 == 0)
-                ? List.of("A4", "A5", "B7", "C3", "C4", "D6", "E8", "F2")
-                : List.of("B3", "B4", "C6", "D2", "D7", "E5");
-
-        occupiedSeats.addAll(dummyOccupied);
+        for (SeatInfo seat : result.seats()) {
+            if (!seat.available()) {
+                occupiedSeats.add(seat.seatName());
+            }
+        }
         if (bookedSeatsByShowtime.containsKey(showtimeId)) {
             occupiedSeats.addAll(bookedSeatsByShowtime.get(showtimeId));
         }
@@ -167,6 +191,21 @@ public class SeatPanel extends JPanel {
             btn.setEnabled(!isOccupied);
             styleSeatButton(btn, isOccupied, false);
         }
+        return true;
+    }
+
+    private String toSeatMapErrorMessage(SeatMapErrorCode errorCode) {
+        if (errorCode == null) {
+            return "좌석 정보를 불러오지 못했습니다.";
+        }
+        return switch (errorCode) {
+            case SHOWTIME_CLOSED -> "이미 상영이 시작되어 좌석을 선택할 수 없는 회차입니다.";
+            case SHOWTIME_NOT_FOUND -> "선택한 상영 회차 정보를 찾을 수 없습니다.";
+            case INVALID_INPUT -> "잘못된 회차 요청입니다.";
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.";
+            case REQUEST_TIMEOUT -> "서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.";
+            case SERVER_ERROR -> "서버 오류로 좌석 정보를 불러오지 못했습니다.";
+        };
     }
 
     // =====================================================
