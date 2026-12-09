@@ -224,8 +224,13 @@ public class ClientMain extends JFrame {
                     MovieDetailResult result = movieClient.getMovie(movieSummary.movieId());
                     return result.success() ? result.movie() : null;
                 },
-                selectedMovie -> {
-                    showPage("MOVIE_SHOWTIME");
+                item -> {
+                    boolean hasMovie = item.originSummary != null;
+                    if (hasMovie) {
+                        // 이전 영화가 표시되지 않도록 회차 화면을 열기 전에 목록에서 고른 영화를 전달함
+                        singleMovieBookingPanel.selectMovie(item.originSummary);
+                        showPage("MOVIE_SHOWTIME");
+                    }
                 }
         );
 

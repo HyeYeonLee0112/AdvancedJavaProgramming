@@ -17,6 +17,8 @@ import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 import java.awt.*;
+import java.io.IOException;
+import java.net.URI;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -31,6 +33,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.LongConsumer;
 
+// 한 영화의 날짜별 상영 회차를 보여 주고 선택한 회차를 좌석 화면에 전달함
 public class SingleMovieBookingPanel extends JPanel {
     private static final ZoneId CINEMA_ZONE = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter DATE_BTN_FORMAT =
@@ -47,12 +50,14 @@ public class SingleMovieBookingPanel extends JPanel {
     private final LongConsumer openSeats;
 
     private MovieSummary selectedMovie;
+    private LocalDate firstDisplayedDate;
     private LocalDate selectedDate;
     private TimeBand selectedTimeBand = TimeBand.ALL;
     private ShowtimeSummary selectedShowtime;
 
     private List<ShowtimeSummary> activeShowtimes = new ArrayList<>();
-    private final Map<Long, String> synopsisCache = new HashMap<>();
+    // 화면의 줄거리와 상세 창에서 같은 조회 결과를 사용하도록 영화 번호별로 보관함
+    private final Map<Long, MovieDetail> movieDetails = new HashMap<>();
 
     private SwingWorker<ShowtimeListResult, Void> activeShowtimeLoad;
     private SwingWorker<MovieDetailResult, Void> activeDetailLoad;
@@ -65,6 +70,7 @@ public class SingleMovieBookingPanel extends JPanel {
     // 좌측 영화 상세 및 상영관별 회차 영역
     private final JLabel moviePosterLabel = new JLabel();
     private final JLabel movieTitleLabel = new JLabel();
+    private final JButton movieInfoButton = new JButton("영화 정보");
     private final JLabel movieMetaLabel = new JLabel();
     private final JLabel movieSynopsisLabel = new JLabel();
     private final JLabel scheduleDateTitleLabel = new JLabel();
@@ -87,7 +93,8 @@ public class SingleMovieBookingPanel extends JPanel {
         this.movieClient = movieClient;
         this.movies = movies == null ? List.of() : new ArrayList<>(movies);
         this.openSeats = openSeats;
-        this.selectedDate = LocalDate.now(CINEMA_ZONE);
+        this.firstDisplayedDate = LocalDate.now(CINEMA_ZONE);
+        this.selectedDate = firstDisplayedDate;
 
         if (!this.movies.isEmpty()) {
             this.selectedMovie = this.movies.get(0);
@@ -100,12 +107,21 @@ public class SingleMovieBookingPanel extends JPanel {
         }
     }
 
-    /**
-     * 외부(HomePanel, MoviePanel 등)에서 특정 영화를 선택해 진입할 때 호출
-     */
+    // 홈·영화 목록·현재 화면에서 고른 영화를 표시하고 해당 관람일의 회차를 조회함
     public void selectMovie(MovieSummary movie) {
         if (movie == null) {
             return;
+        }
+        boolean movieChanged = selectedMovie == null || selectedMovie.movieId() != movie.movieId();
+        if (movieChanged) {
+            // 이전 영화의 관람일이 이어지지 않도록 오늘을 새 영화의 첫 관람일로 설정함
+            firstDisplayedDate = LocalDate.now(CINEMA_ZONE);
+            selectedDate = firstDisplayedDate;
+            for (int i = 0; i < dateButtons.size(); i++) {
+                dateButtons.get(i).setText(firstDisplayedDate.plusDays(i).format(DATE_BTN_FORMAT));
+            }
+            dateButtons.get(0).setSelected(true);
+            scheduleDateTitleLabel.setText(selectedDate.format(DATE_HEADER_FORMAT));
         }
         this.selectedMovie = movie;
 
@@ -227,11 +243,9 @@ public class SingleMovieBookingPanel extends JPanel {
         movieComboBox.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
         movieComboBox.addActionListener(e -> {
             MovieSummary chosen = (MovieSummary) movieComboBox.getSelectedItem();
-            if (chosen != null && (selectedMovie == null || chosen.movieId() != selectedMovie.movieId())) {
-                selectedMovie = chosen;
-                updateMovieInfoArea(chosen);
-                updateSideMovieInfo(chosen);
-                loadShowtimes();
+            boolean movieChanged = chosen != null && (selectedMovie == null || chosen.movieId() != selectedMovie.movieId());
+            if (movieChanged) {
+                selectMovie(chosen);
             }
         });
 
@@ -248,9 +262,9 @@ public class SingleMovieBookingPanel extends JPanel {
         ButtonGroup dateGroup = new ButtonGroup();
         dateButtons.clear();
 
-        LocalDate today = LocalDate.now(CINEMA_ZONE);
         for (int i = 0; i < 3; i++) {
-            LocalDate date = today.plusDays(i);
+            int dayOffset = i;
+            LocalDate date = firstDisplayedDate.plusDays(dayOffset);
             JToggleButton btn = createDateButton(date.format(DATE_BTN_FORMAT));
             btn.setSelected(i == 0);
             dateGroup.add(btn);
@@ -258,8 +272,10 @@ public class SingleMovieBookingPanel extends JPanel {
             dateButtons.add(btn);
 
             btn.addActionListener(e -> {
-                if (!date.equals(selectedDate)) {
-                    selectedDate = date;
+                LocalDate buttonDate = firstDisplayedDate.plusDays(dayOffset);
+                boolean dateChanged = !buttonDate.equals(selectedDate);
+                if (dateChanged) {
+                    selectedDate = buttonDate;
                     scheduleDateTitleLabel.setText(selectedDate.format(DATE_HEADER_FORMAT));
                     loadShowtimes();
                 }
@@ -346,7 +362,15 @@ public class SingleMovieBookingPanel extends JPanel {
         movieSynopsisLabel.setForeground(UI.COLOR_TEXT_MAIN);
         movieSynopsisLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        textInfo.add(movieTitleLabel);
+        movieInfoButton.setEnabled(false);
+        movieInfoButton.addActionListener(e -> showMovieInfo(movieDetails.get(selectedMovie.movieId())));
+        JPanel titleRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+        titleRow.setOpaque(false);
+        titleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        titleRow.add(movieTitleLabel);
+        titleRow.add(Box.createHorizontalStrut(12));
+        titleRow.add(movieInfoButton);
+        textInfo.add(titleRow);
         textInfo.add(Box.createVerticalStrut(6));
         textInfo.add(movieMetaLabel);
         textInfo.add(Box.createVerticalStrut(12));
@@ -492,8 +516,11 @@ public class SingleMovieBookingPanel extends JPanel {
         );
         setScaledPoster(moviePosterLabel, movie.posterRef(), 92, 130);
 
-        if (synopsisCache.containsKey(movie.movieId())) {
-            movieSynopsisLabel.setText(formatSynopsisHtml(synopsisCache.get(movie.movieId())));
+        MovieDetail cachedDetail = movieDetails.get(movie.movieId());
+        boolean detailAvailable = cachedDetail != null;
+        movieInfoButton.setEnabled(detailAvailable);
+        if (detailAvailable) {
+            movieSynopsisLabel.setText(formatSynopsisHtml(cachedDetail.synopsis()));
             return;
         }
 
@@ -511,27 +538,77 @@ public class SingleMovieBookingPanel extends JPanel {
 
             @Override
             protected void done() {
-                if (activeDetailLoad != this) {
+                // 빠르게 영화를 바꾸어도 이전 조회가 현재 영화의 버튼과 줄거리를 바꾸지 않도록 확인함
+                boolean obsolete = isCancelled() || activeDetailLoad != this || selectedMovie.movieId() != targetId;
+                if (obsolete) {
                     return;
                 }
                 try {
                     MovieDetailResult result = get();
                     if (result.success() && result.movie() != null) {
                         MovieDetail detail = result.movie();
-                        String text = detail.synopsis() == null ? "" : detail.synopsis();
-                        synopsisCache.put(targetId, text);
-                        movieSynopsisLabel.setText(formatSynopsisHtml(text));
+                        movieDetails.put(targetId, detail);
+                        movieSynopsisLabel.setText(formatSynopsisHtml(detail.synopsis()));
+                        movieInfoButton.setEnabled(true);
                     } else {
-                        movieSynopsisLabel.setText("");
+                        movieSynopsisLabel.setText(errorMessage(result.errorCode()));
                     }
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException ex) {
-                    movieSynopsisLabel.setText("");
+                    movieSynopsisLabel.setText("영화 정보를 불러오지 못했습니다.");
                 }
             }
         };
         activeDetailLoad.execute();
+    }
+
+    // 현재 영화의 상세정보를 열고 창을 닫으면 보던 날짜와 회차로 복귀함
+    private void showMovieInfo(MovieDetail detail) {
+        MovieSummary movie = detail.summary();
+        JPanel content = new JPanel(new BorderLayout(18, 12));
+        JLabel poster = new JLabel();
+        setScaledPoster(poster, movie.posterRef(), 126, 178);
+        content.add(poster, BorderLayout.WEST);
+
+        JPanel description = new JPanel(new BorderLayout(0, 10));
+        JPanel facts = new JPanel(new GridLayout(0, 1, 0, 3));
+        JLabel title = new JLabel(movie.title());
+        title.setFont(UI.FONT_TITLE);
+        facts.add(title);
+        boolean hasEnglishTitle = movie.englishTitle() != null && !movie.englishTitle().isBlank();
+        if (hasEnglishTitle) {
+            facts.add(new JLabel(movie.englishTitle()));
+        }
+        facts.add(new JLabel(movie.genre() + "  /  " + movie.rating() + "  /  " + movie.runtimeMinutes() + "분"));
+        boolean hasReleaseDate = movie.releaseDate() != null;
+        if (hasReleaseDate) {
+            facts.add(new JLabel((movie.rerelease() ? "재개봉 " : "개봉 ") + movie.releaseDate()));
+        }
+        description.add(facts, BorderLayout.NORTH);
+        JTextArea synopsis = new JTextArea(detail.synopsis(), 5, 30);
+        synopsis.setEditable(false);
+        synopsis.setLineWrap(true);
+        synopsis.setWrapStyleWord(true);
+        synopsis.setCaretPosition(0);
+        description.add(new JScrollPane(synopsis), BorderLayout.CENTER);
+
+        String url = detail.officialUrl();
+        boolean hasOfficialUrl = url != null && (url.startsWith("https://") || url.startsWith("http://"));
+        if (hasOfficialUrl) {
+            JButton officialInfo = new JButton("공식 영화 정보");
+            officialInfo.addActionListener(e -> {
+                try {
+                    Desktop.getDesktop().browse(URI.create(url));
+                } catch (IOException | UnsupportedOperationException | IllegalArgumentException | SecurityException ex) {
+                    JOptionPane.showMessageDialog(officialInfo, "공식 영화 정보 페이지를 열 수 없습니다.");
+                }
+            });
+            description.add(officialInfo, BorderLayout.SOUTH);
+        }
+        content.add(description, BorderLayout.CENTER);
+        JOptionPane.showOptionDialog(this, content, movie.title() + " - 상세정보", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE, null, new String[]{"닫기"}, "닫기");
     }
 
     private void updateSideMovieInfo(MovieSummary movie) {
@@ -791,7 +868,7 @@ public class SingleMovieBookingPanel extends JPanel {
     }
 
     private String formatSynopsisHtml(String text) {
-        return "<html><div style='width:380px;'>" + text + "</div></html>";
+        return "<html><div style='width:380px;'>" + (text == null ? "" : text) + "</div></html>";
     }
 
     private JLabel createSectionLabel(String text) {
