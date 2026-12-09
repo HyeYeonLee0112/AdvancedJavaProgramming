@@ -1,6 +1,6 @@
 package cinema.client.booking;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.client.transport.MovieClient;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.SeatInfo;
@@ -32,11 +32,7 @@ public class SeatPanel extends JPanel {
     private static final int BASE_PRICE = 12000;
     private static final char[] ROWS = {'A', 'B', 'C', 'D', 'E', 'F'};
     private static final int COLS = 8;
-
-    private static final Color SEAT_SELECTED_PINK = new Color(255, 152, 171);
-    private static final Color SEAT_OCCUPIED_BG = new Color(56, 65, 82);
-    private static final Color SEAT_OCCUPIED_FG = new Color(115, 125, 142);
-    private static final Color SCREEN_BAR_BG = new Color(44, 55, 75);
+    
 
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
@@ -475,12 +471,12 @@ public class SeatPanel extends JPanel {
         rightStatus.setOpaque(false);
 
         seatLimitWarningLabel.setFont(new Font(UI.FONT, Font.BOLD, 12));
-        seatLimitWarningLabel.setForeground(SEAT_SELECTED_PINK);
+        seatLimitWarningLabel.setForeground(UI.COLOR_SELECTED_SEAT);
 
         seatCountBadge.setFont(new Font(UI.FONT, Font.BOLD, 12));
         seatCountBadge.setForeground(Color.WHITE);
         seatCountBadge.setOpaque(true);
-        seatCountBadge.setBackground(SCREEN_BAR_BG);
+        seatCountBadge.setBackground(UI.COLOR_SCREEN_BAR_BG);
         seatCountBadge.setBorder(new EmptyBorder(5, 12, 5, 12));
 
         rightStatus.add(seatLimitWarningLabel);
@@ -495,7 +491,7 @@ public class SeatPanel extends JPanel {
         centerStage.setOpaque(false);
 
         JPanel screenBar = new JPanel(new GridBagLayout());
-        screenBar.setBackground(SCREEN_BAR_BG);
+        screenBar.setBackground(UI.COLOR_SCREEN_BAR_BG);
         screenBar.setBorder(new LineBorder(new Color(70, 84, 108), 1, true));
         screenBar.setMaximumSize(new Dimension(460, 28));
         screenBar.setPreferredSize(new Dimension(460, 28));
@@ -561,8 +557,8 @@ public class SeatPanel extends JPanel {
         JPanel legendPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 18, 0));
         legendPanel.setOpaque(false);
         legendPanel.add(createLegendItem(Color.WHITE, "선택 가능", Color.WHITE));
-        legendPanel.add(createLegendItem(SEAT_SELECTED_PINK, "선택한 좌석", SEAT_SELECTED_PINK));
-        legendPanel.add(createLegendItem(SEAT_OCCUPIED_BG, "예매된 좌석", UI.COLOR_TEXT_SUB));
+        legendPanel.add(createLegendItem(UI.COLOR_SELECTED_SEAT, "선택한 좌석", UI.COLOR_SELECTED_SEAT));
+        legendPanel.add(createLegendItem(UI.COLOR_OCCUPIED_SEAT, "예매된 좌석", UI.COLOR_TEXT_SUB));
 
         darkCard.add(topBar, BorderLayout.NORTH);
         darkCard.add(centerStage, BorderLayout.CENTER);
@@ -629,10 +625,10 @@ public class SeatPanel extends JPanel {
 
     private void styleSeatButton(JToggleButton btn, boolean occupied, boolean selected) {
         if (occupied) {
-            btn.setBackground(SEAT_OCCUPIED_BG);
-            btn.setForeground(SEAT_OCCUPIED_FG);
+            btn.setBackground(UI.COLOR_OCCUPIED_SEAT);
+            btn.setForeground(UI.COLOR_OCCUPIED_SEAT_FG);
         } else if (selected) {
-            btn.setBackground(SEAT_SELECTED_PINK);
+            btn.setBackground(UI.COLOR_SELECTED_SEAT);
             btn.setForeground(UI.COLOR_TEXT_MAIN);
         } else {
             btn.setBackground(Color.WHITE);

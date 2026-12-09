@@ -1,6 +1,6 @@
 package cinema.client.booking;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.ShowtimeSummary;

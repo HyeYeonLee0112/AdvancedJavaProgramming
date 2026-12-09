@@ -22,6 +22,7 @@ import cinema.client.booking.QuickBookingPanel;
 import cinema.client.booking.SeatPanel;
 import cinema.client.home.HomePanel;
 import cinema.client.movie.MoviePanel;
+import cinema.client.admin.AdminLoginPanel;
 import cinema.client.booking.SingleMovieBookingPanel;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
 import cinema.client.booking.BookingConfirmPanel;
@@ -272,6 +273,17 @@ public class ClientMain extends JFrame {
         contentPanel.add(quickBookingPanel, "BOOKING");
         contentPanel.add(bookingConfirmPanel, "CONFIRM");
         contentPanel.add(seatPanel, "SEAT");
+        AdminLoginPanel adminLoginPanel = new AdminLoginPanel(
+                () -> {
+                    showPage("ADMIN_HOME");
+                },
+                () -> {
+                    showPage("HOME");
+                }
+        );
+
+        contentPanel.add(adminLoginPanel, "ADMIN_AUTH");
+        contentPanel.add(createPlaceholderPanel("관리자 화면 (추후 구현)"), "ADMIN_HOME");
         contentPanel.add(homePanel, "HOME");
         contentPanel.add(authPanel, "AUTH");
         contentPanel.add(moviePanel, "MOVIES");

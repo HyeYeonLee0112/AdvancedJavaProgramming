@@ -1,6 +1,6 @@
 package cinema.client.booking;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.client.transport.MovieClient;
 import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieErrorCode;

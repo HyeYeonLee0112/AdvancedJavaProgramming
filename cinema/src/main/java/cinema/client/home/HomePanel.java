@@ -41,7 +41,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieSummary;
 
