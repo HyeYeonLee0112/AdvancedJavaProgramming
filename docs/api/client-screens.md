@@ -204,6 +204,13 @@ flowchart TD
 
 응답을 받기 전에 화면을 벗어났더라도 서버에서 이미 확정한 예매는 내역에서 확인할 수 있다. MVP 2에서는 `findBookingAttempt(sessionToken, requestId)`로 해당 요청의 처리 결과를 확인한다.
 
+**화면 연결 순서**
+
+- 결제 화면에 들어가기 전에 `holdSeats(...)`로 확보 번호와 만료 시각을 받는다. 금액은 `getQuote(...)`로 받은 견적을 표시하고, 확정 요청에는 마지막으로 확인한 금액과 새 UUID 요청 번호를 넣는다.
+- 확정 응답이 끊기거나 시간 초과가 나면 최초 요청 번호로 결과를 조회한다. `CONFIRMED`면 받은 예매 상세로 완료 화면을 열고, `NOT_CONFIRMED`면 확인을 이어가거나 같은 번호와 내용을 재전송한다.
+- `PRICE_CHANGED`이면 응답의 새 견적을 보여 주고 확인받는다. `SEAT_CONFLICT`이면 응답의 좌석 ID로 충돌 위치를 표시하고 좌석을 다시 조회한다.
+- 예매가 확정되지 않은 상태에서 결제를 포기하면 `releaseSeatHold(...)`를 호출한다. 확정 응답이 유실된 상태라면 먼저 요청 결과를 확인한다.
+
 **MySQL 연결**
 
 - 서버가 세션, 회차, 상영관 좌석과 현재 점유를 확인하고 최종 요금을 다시 계산한다. 모의 승인이 난 뒤 `bookings`에 예매 정보·상태·금액·수단을, `booking_seats`에 예매 당시의 좌석 표시를, `seat_claims`에 좌석 점유를 한 번에 저장한다.
@@ -339,12 +346,14 @@ PRD 기준은 이름 1~50자, 비밀번호 12~128자다. 현재 `SignUpPanel`은
 | `MovieClient` | `ShowtimeListResult listShowtimes(ShowtimeQuery query)` | `List<ShowtimeSummary>` |
 | `MovieClient` | `SeatMapResult getSeatMap(long showtimeId)` | 로그인 없이 소켓으로 조회 가능. 성공 시 상영관의 고정 좌석 배치와 해당 회차의 점유 상태를 `List<SeatInfo>`로 반환함. 실패 시 `SeatMapErrorCode` 반환 |
 | `BookingClient` | `QuoteResult getQuote(QuoteRequest request)` | `PriceQuote` |
+| `BookingClient` | `SeatHoldResult holdSeats(SeatHoldRequest request)` | 확보 번호와 만료 시각. 충돌 시 좌석 ID |
+| `BookingClient` | `Optional<BookingErrorCode> releaseSeatHold(ReleaseSeatHoldRequest request)` | 성공 시 빈 결과, 실패 시 오류 코드 |
 | `BookingClient` | `CreateBookingResult createBooking(CreateBookingRequest request)` | 성공 시 `BookingDetail`. 좌석 충돌 시 충돌한 좌석 ID, 금액 변경 시 새 `PriceQuote` |
 | `BookingClient` | `MyBookingsResult listMyBookings(String sessionToken)` | 본인 `List<BookingSummary>` |
 | `BookingClient` | `BookingDetailResult getMyBooking(String sessionToken, String bookingNumber)` | 본인 `BookingDetail` |
 | `BookingClient` | `CancelBookingResult cancelBooking(String sessionToken, String bookingNumber)` | 취소 반영된 `BookingDetail` |
 | `AuthClient` 확장 | `LogoutResult logout(String sessionToken)` | 서버 세션 폐기 결과 |
-| `BookingClient` MVP 2 | `BookingAttemptResult findBookingAttempt(String sessionToken, String requestId)` | 요청 상태와 성공한 경우 `BookingDetail` |
+| `BookingClient` MVP 2 | `BookingAttemptResult findBookingAttempt(String sessionToken, String requestId)` | `CONFIRMED`와 `BookingDetail`, `NOT_CONFIRMED`, 또는 조회 오류 |
 
 ### 요청과 화면 표시 자료
 
