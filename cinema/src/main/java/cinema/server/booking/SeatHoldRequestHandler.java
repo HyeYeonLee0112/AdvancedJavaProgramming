@@ -1,5 +1,7 @@
 package cinema.server.booking;
 
+import cinema.dto.booking.BookingErrorCode;
+import cinema.dto.booking.ReleaseSeatHoldRequest;
 import cinema.dto.booking.SeatHoldErrorCode;
 import cinema.dto.booking.SeatHoldRequest;
 import cinema.dto.booking.SeatHoldResult;
@@ -9,9 +11,10 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.sql.SQLException;
+import java.util.Optional;
 import java.util.OptionalLong;
 
-// 로그인 세션을 확인하고 DB에 좌석 묶음을 확보한 결과를 응답함
+// 로그인 세션을 확인하고 좌석 확보 또는 해제를 DB 처리에 전달함
 public final class SeatHoldRequestHandler {
     private static final int DEFAULT_HOLD_SECONDS = 300;
     private final AuthService authService;
@@ -22,6 +25,25 @@ public final class SeatHoldRequestHandler {
     public SeatHoldRequestHandler(AuthService authService) {
         this.authService = authService;
         this.holdSeconds = configuredHoldSeconds();
+    }
+
+    // 로그인한 회원의 확보를 해제하고 실패한 경우에만 오류를 반환함
+    public Optional<BookingErrorCode> releaseSeatHold(ReleaseSeatHoldRequest request) {
+        boolean invalidRequest = request == null || request.holdId() <= 0;
+        if (invalidRequest) {
+            return Optional.of(BookingErrorCode.INVALID_INPUT);
+        }
+        OptionalLong member = authService.findSessionMember(request.sessionToken());
+        boolean sessionMissing = member.isEmpty();
+        if (sessionMissing) {
+            return Optional.of(BookingErrorCode.SESSION_EXPIRED);
+        }
+        try {
+            return holds.release(member.orElseThrow(), request.holdId());
+        } catch (SQLException | IllegalStateException error) {
+            System.err.println("좌석 임시 확보를 해제하지 못했습니다.");
+            return Optional.of(BookingErrorCode.SERVER_ERROR);
+        }
     }
 
     // 요청 형식을 검사하고 로그인한 회원의 좌석을 확보함
