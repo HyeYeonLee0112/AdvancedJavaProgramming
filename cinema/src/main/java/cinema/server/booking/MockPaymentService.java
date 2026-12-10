@@ -1,10 +1,12 @@
 package cinema.server.booking;
 
-// 카드 모의 승인 여부를 외부 결제사에 연결하지 않고 반환함
+import cinema.dto.booking.PaymentMethod;
+
+// 선택된 결제수단에 대해 외부 결제사에 연결하지 않고 모의 승인 여부를 반환함
 final class MockPaymentService {
     private final boolean approvalEnabled;
 
-    // 서버 기본 동작은 카드 모의 승인으로 설정함
+    // 서버 기본 동작은 네 결제수단을 모두 모의 승인하도록 설정함
     MockPaymentService() {
         this(true);
     }
@@ -14,8 +16,8 @@ final class MockPaymentService {
         this.approvalEnabled = approvalEnabled;
     }
 
-    // 저장 전에 모의 카드 승인 결과를 반환함
-    boolean approveCard() {
-        return approvalEnabled;
+    // 결제수단을 선택한 요청에 설정된 모의 승인 결과를 반환함
+    boolean approve(PaymentMethod paymentMethod) {
+        return paymentMethod != null && approvalEnabled;
     }
 }
