@@ -27,6 +27,13 @@ public final class SeatHoldRequestHandler {
         this.holdSeconds = configuredHoldSeconds();
     }
 
+    // 소켓에서 확보 해제 요청을 읽고 세션 검증을 거친 처리 결과를 전송함
+    public void releaseSeatHold(DataInputStream input, DataOutputStream output) throws IOException {
+        ReleaseSeatHoldRequest request = BookingProtocol.readReleaseSeatHoldRequest(input);
+        Optional<BookingErrorCode> result = releaseSeatHold(request);
+        BookingProtocol.writeReleaseSeatHoldResult(output, result);
+    }
+
     // 로그인한 회원의 확보를 해제하고 실패한 경우에만 오류를 반환함
     public Optional<BookingErrorCode> releaseSeatHold(ReleaseSeatHoldRequest request) {
         boolean invalidRequest = request == null || request.holdId() <= 0;
