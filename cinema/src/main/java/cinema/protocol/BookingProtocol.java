@@ -1,7 +1,15 @@
 package cinema.protocol;
 
 import cinema.dto.booking.AudienceCounts;
+import cinema.dto.booking.BookingAttemptResult;
+import cinema.dto.booking.BookingDetail;
+import cinema.dto.booking.BookingDetail.BookedSeat;
+import cinema.dto.booking.BookingDetail.BookingStatus;
+import cinema.dto.booking.BookingDetail.BookingSummary;
 import cinema.dto.booking.BookingErrorCode;
+import cinema.dto.booking.CreateBookingRequest;
+import cinema.dto.booking.CreateBookingResult;
+import cinema.dto.booking.PaymentMethod;
 import cinema.dto.booking.PriceQuote;
 import cinema.dto.booking.QuoteRequest;
 import cinema.dto.booking.ReleaseSeatHoldRequest;
@@ -17,13 +25,24 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-// 견적과 좌석 확보·해제의 소켓 전송 순서를 정함
+// 견적, 좌석 확보·해제, 예매 확정·결과 조회의 소켓 전송 순서를 정함
 public final class BookingProtocol {
     public static final String GET_QUOTE = "GET_QUOTE";
     public static final String HOLD_SEATS = "HOLD_SEATS";
     public static final String RELEASE_SEAT_HOLD = "RELEASE_SEAT_HOLD";
+    public static final String CREATE_BOOKING = "CREATE_BOOKING";
+    public static final String FIND_BOOKING_ATTEMPT = "FIND_BOOKING_ATTEMPT";
 
     private BookingProtocol() {}
+
+    // 로그인 세션과 조회할 결제 요청 번호를 결과 조회 처리기에 전달함
+    public record BookingAttemptQuery(String sessionToken, UUID requestId) {
+        // 조회 요청을 로그에 출력할 때 세션 토큰을 숨김
+        @Override
+        public String toString() {
+            return "BookingAttemptQuery[requestId=" + requestId + "]";
+        }
+    }
 
     // 회차 번호와 네 가지 유형의 인원을 차례대로 씀
     public static void writeQuoteRequest(DataOutputStream output, QuoteRequest request) throws IOException {
@@ -131,6 +150,156 @@ public final class BookingProtocol {
         return Optional.of(BookingErrorCode.valueOf(input.readUTF()));
     }
 
+    // 예매 확정을 위한 세션·확보·선택·금액·요청 번호를 순서대로 전송함
+    public static void writeCreateBookingRequest(DataOutputStream output, CreateBookingRequest request)
+            throws IOException {
+        writeSessionToken(output, request.sessionToken());
+        output.writeLong(request.holdId());
+        output.writeLong(request.showtimeId());
+        writeAudience(output, request.audience());
+        writeSeatIds(output, request.seatIds());
+        output.writeUTF(request.paymentMethod().name());
+        output.writeInt(request.expectedTotalAmount());
+        output.writeUTF(request.requestId() == null ? "" : request.requestId().toString());
+    }
+
+    // 좌석 수와 결제수단을 확인하고 예매 확정에 필요한 값을 읽음
+    public static CreateBookingRequest readCreateBookingRequest(DataInputStream input) throws IOException {
+        String sessionToken = input.readUTF();
+        long holdId = input.readLong();
+        long showtimeId = input.readLong();
+        AudienceCounts audience = readAudience(input);
+        List<Long> seatIds = readSeatIds(input, 1);
+        PaymentMethod paymentMethod = PaymentMethod.valueOf(input.readUTF());
+        int expectedAmount = input.readInt();
+        String requestKey = input.readUTF();
+        UUID requestId = requestKey.isEmpty() ? null : parseRequestId(requestKey);
+        return new CreateBookingRequest(sessionToken, holdId, showtimeId, audience, seatIds,
+                paymentMethod, expectedAmount, requestId);
+    }
+
+    // 성공이면 예매 상세를 쓰고 금액 변경이나 좌석 충돌이면 해당 오류의 추가 정보를 씀
+    public static void writeCreateBookingResult(DataOutputStream output, CreateBookingResult result)
+            throws IOException {
+        boolean success = result.success();
+        output.writeBoolean(success);
+        if (success) {
+            writeBookingDetail(output, result.booking());
+            return;
+        }
+        BookingErrorCode error = result.errorCode();
+        output.writeUTF(error.name());
+        switch (error) {
+            case PRICE_CHANGED -> writePriceQuote(output, result.updatedQuote());
+            case SEAT_CONFLICT -> writeSeatIds(output, result.conflictSeatIds());
+            default -> {
+                // 나머지 오류는 오류 코드만 전송함
+            }
+        }
+    }
+
+    // 예매 확정 응답의 오류 코드에 맞는 추가 정보만 읽음
+    public static CreateBookingResult readCreateBookingResult(DataInputStream input) throws IOException {
+        boolean success = input.readBoolean();
+        if (success) {
+            return CreateBookingResult.success(readBookingDetail(input));
+        }
+        BookingErrorCode error = BookingErrorCode.valueOf(input.readUTF());
+        return switch (error) {
+            case PRICE_CHANGED -> CreateBookingResult.priceChanged(readPriceQuote(input));
+            case SEAT_CONFLICT -> CreateBookingResult.seatConflict(readSeatIds(input, 1));
+            default -> CreateBookingResult.failure(error);
+        };
+    }
+
+    // 예매 결과를 확인할 세션과 요청 번호를 전송함
+    public static void writeBookingAttemptRequest(DataOutputStream output, String sessionToken, String requestId)
+            throws IOException {
+        writeSessionToken(output, sessionToken);
+        output.writeUTF(requestId);
+    }
+
+    // 결과 조회는 빈 번호를 허용하지 않고 UUID 형식을 확인함
+    public static BookingAttemptQuery readBookingAttemptRequest(DataInputStream input) throws IOException {
+        String sessionToken = input.readUTF();
+        return new BookingAttemptQuery(sessionToken, parseRequestId(input.readUTF()));
+    }
+
+    // 조회 성공 여부와 확인 상태를 보내고 예매가 있으면 상세를 이어 씀
+    public static void writeBookingAttemptResult(DataOutputStream output, BookingAttemptResult result)
+            throws IOException {
+        boolean failed = result.status() == BookingAttemptResult.Status.FAILED;
+        output.writeBoolean(!failed);
+        if (failed) {
+            output.writeUTF(result.errorCode().name());
+            return;
+        }
+        output.writeUTF(result.status().name());
+        boolean confirmed = result.status() == BookingAttemptResult.Status.CONFIRMED;
+        if (confirmed) {
+            writeBookingDetail(output, result.booking());
+        }
+    }
+
+    // 결과 미확인 상태와 조회 오류를 구분해 읽음
+    public static BookingAttemptResult readBookingAttemptResult(DataInputStream input) throws IOException {
+        boolean success = input.readBoolean();
+        if (!success) {
+            return BookingAttemptResult.failure(BookingErrorCode.valueOf(input.readUTF()));
+        }
+        BookingAttemptResult.Status status = BookingAttemptResult.Status.valueOf(input.readUTF());
+        return switch (status) {
+            case CONFIRMED -> BookingAttemptResult.confirmed(readBookingDetail(input));
+            case NOT_CONFIRMED -> BookingAttemptResult.notConfirmed();
+            case FAILED -> throw new IllegalArgumentException("결제 요청 조회 응답의 상태가 올바르지 않습니다.");
+        };
+    }
+
+    // 확정과 결과 조회가 같은 예매 상세 전송 순서를 사용하게 함
+    private static void writeBookingDetail(DataOutputStream output, BookingDetail detail) throws IOException {
+        BookingSummary summary = detail.summary();
+        output.writeUTF(summary.bookingNumber());
+        output.writeLong(summary.showtimeId());
+        output.writeUTF(summary.movieTitle());
+        output.writeUTF(summary.auditoriumName());
+        output.writeUTF(summary.startsAt().toString());
+        writeAudience(output, summary.audience());
+        output.writeInt(summary.seats().size());
+        for (BookedSeat seat : summary.seats()) {
+            output.writeLong(seat.seatId());
+            output.writeUTF(seat.seatName());
+        }
+        output.writeUTF(summary.bookedAt().toString());
+        output.writeUTF(summary.status().name());
+        output.writeUTF(detail.rating());
+        output.writeInt(detail.runtimeMinutes());
+        output.writeUTF(detail.paymentMethod().name());
+        writePriceQuote(output, detail.priceQuote());
+    }
+
+    // 예매 상세의 회차·좌석·결제 정보를 보낸 순서대로 복원함
+    private static BookingDetail readBookingDetail(DataInputStream input) throws IOException {
+        String bookingNumber = input.readUTF();
+        long showtimeId = input.readLong();
+        String movieTitle = input.readUTF();
+        String auditoriumName = input.readUTF();
+        LocalDateTime startsAt = LocalDateTime.parse(input.readUTF());
+        AudienceCounts audience = readAudience(input);
+        int seatCount = readSeatCount(input, 1);
+        List<BookedSeat> seats = new ArrayList<>(seatCount);
+        for (int i = 0; i < seatCount; i++) {
+            seats.add(new BookedSeat(input.readLong(), input.readUTF()));
+        }
+        LocalDateTime bookedAt = LocalDateTime.parse(input.readUTF());
+        BookingStatus status = BookingStatus.valueOf(input.readUTF());
+        var summary = new BookingSummary(bookingNumber, showtimeId, movieTitle, auditoriumName, startsAt,
+                audience, seats, bookedAt, status);
+        String rating = input.readUTF();
+        int runtimeMinutes = input.readInt();
+        PaymentMethod paymentMethod = PaymentMethod.valueOf(input.readUTF());
+        return new BookingDetail(summary, rating, runtimeMinutes, paymentMethod, readPriceQuote(input));
+    }
+
     // 세션이 없는 요청도 서버가 인증 오류로 응답할 수 있게 빈 문자열로 씀
     private static void writeSessionToken(DataOutputStream output, String sessionToken) throws IOException {
         output.writeUTF(sessionToken == null ? "" : sessionToken);
@@ -175,5 +344,15 @@ public final class BookingProtocol {
             throw new IllegalArgumentException("전송된 좌석 개수가 허용된 범위를 벗어났습니다.");
         }
         return count;
+    }
+
+    // UUID 파서가 허용하는 축약 표기를 제외하고 표준 요청 번호 형식을 확인함
+    private static UUID parseRequestId(String value) {
+        UUID requestId = UUID.fromString(value);
+        boolean invalidFormat = !requestId.toString().equalsIgnoreCase(value);
+        if (invalidFormat) {
+            throw new IllegalArgumentException("결제 요청 번호는 UUID 형식이어야 합니다.");
+        }
+        return requestId;
     }
 }
