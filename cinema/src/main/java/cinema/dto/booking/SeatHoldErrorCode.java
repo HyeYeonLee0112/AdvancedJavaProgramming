@@ -8,5 +8,7 @@ public enum SeatHoldErrorCode {
     SHOWTIME_CLOSED,    // 해당 회차가 이미 시작했음을 나타냄
     SEAT_CONFLICT,      // 요청한 좌석 중 일부가 이미 확정됐거나 확보 중임을 나타냄
     HOLD_EXPIRED,       // 같은 결제 시도의 최초 확보가 이미 만료됐음을 나타냄
-    SERVER_ERROR        // 좌석 확보를 DB에 기록하거나 확인하지 못했음을 나타냄
+    SERVER_ERROR,       // 좌석 확보를 DB에 기록하거나 확인하지 못했음을 나타냄
+    NETWORK_ERROR,      // 연결할 수 없거나 연결이 끊겨 확보 결과를 받지 못했음을 나타냄
+    REQUEST_TIMEOUT     // 연결이나 응답 대기 시간이 초과됐음을 나타냄
 }
