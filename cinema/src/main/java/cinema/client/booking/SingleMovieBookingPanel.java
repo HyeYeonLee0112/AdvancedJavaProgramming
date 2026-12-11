@@ -1,6 +1,6 @@
 package cinema.client.booking;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.client.transport.MovieClient;
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieDetailResult;
@@ -187,7 +187,7 @@ public class SingleMovieBookingPanel extends JPanel {
         JPanel stepPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         stepPanel.setOpaque(false);
 
-        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "모의 결제"};
+        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "결제"};
 
         for (int i = 0; i < steps.length; i++) {
             JLabel stepLabel = new JLabel(steps[i]);
@@ -310,6 +310,9 @@ public class SingleMovieBookingPanel extends JPanel {
             int idx = timeComboBox.getSelectedIndex();
             selectedTimeBand = timeBands[idx];
             clearShowtimeSelection();
+            if (activeShowtimeLoad != null) {
+                return;
+            }
             renderAuditoriumShowtimes(activeShowtimes);
         });
 
@@ -625,6 +628,7 @@ public class SingleMovieBookingPanel extends JPanel {
             activeShowtimeLoad.cancel(true);
         }
 
+        activeShowtimes.clear();
         clearShowtimeSelection();
         auditoriumListPanel.removeAll();
         JLabel loading = new JLabel("상영 일정을 불러오는 중입니다...");

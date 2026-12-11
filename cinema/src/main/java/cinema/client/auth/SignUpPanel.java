@@ -29,6 +29,7 @@ import javax.swing.UIManager;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 
+import cinema.client.UI;
 import cinema.client.transport.AuthClient;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.SignUpRequest;

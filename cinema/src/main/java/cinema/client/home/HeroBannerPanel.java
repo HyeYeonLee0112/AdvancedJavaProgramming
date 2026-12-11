@@ -22,7 +22,7 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 
 public class HeroBannerPanel extends JPanel {
 

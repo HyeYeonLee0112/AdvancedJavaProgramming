@@ -27,6 +27,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import javax.swing.UIManager;
 
+import cinema.client.UI;
 import cinema.client.transport.AuthClient;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.LoginRequest;

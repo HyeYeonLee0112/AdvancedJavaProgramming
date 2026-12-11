@@ -1,8 +1,21 @@
 package cinema.client.booking;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
+import cinema.client.transport.BookingClient;
+import cinema.client.transport.MovieClient;
+import cinema.dto.booking.AudienceCounts;
+import cinema.dto.booking.ReleaseSeatHoldRequest;
+import cinema.dto.booking.SeatHoldErrorCode;
+import cinema.dto.booking.SeatHoldRequest;
+import cinema.dto.booking.SeatHoldResult;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatMapErrorCode;
+import cinema.dto.movie.SeatMapResult;
 import cinema.dto.movie.ShowtimeSummary;
+import java.time.LocalDateTime;
+import java.util.UUID;
+import java.util.function.Supplier;
 
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
@@ -28,18 +41,14 @@ public class SeatPanel extends JPanel {
     private static final int BASE_PRICE = 12000;
     private static final char[] ROWS = {'A', 'B', 'C', 'D', 'E', 'F'};
     private static final int COLS = 8;
-
-    private static final Color SEAT_SELECTED_PINK = new Color(255, 152, 171);
-    private static final Color SEAT_OCCUPIED_BG = new Color(56, 65, 82);
-    private static final Color SEAT_OCCUPIED_FG = new Color(115, 125, 142);
-    private static final Color SCREEN_BAR_BG = new Color(44, 55, 75);
+    
 
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm");
 
-    // 다음 단계(내용 확인)로 전달할 결과 데이터 (추후 팀원 DTO와 쉽게 매핑 가능)
+    // 다음 단계(내용 확인)로 전달할 결과 데이터
     public record SeatSelectionResult(
             MovieSummary movie,
             ShowtimeSummary showtime,
@@ -48,11 +57,45 @@ public class SeatPanel extends JPanel {
             int seniorCount,
             int preferentialCount,
             List<String> selectedSeats,
+            List<Long> seatIds,
             int totalPrice,
             int discountAmount,
-            String discountDescription
-    ) {}
+            String discountDescription,
+            Long holdId,
+            LocalDateTime holdExpiresAt,
+            UUID attemptId
+    ) {
+        public SeatSelectionResult withHold(
+                int quotedTotalPrice,
+                int quotedDiscountAmount,
+                String quotedDiscountDescription,
+                long holdId,
+                LocalDateTime holdExpiresAt,
+                UUID attemptId
+        ) {
+            return new SeatSelectionResult(
+                    movie, showtime, adultCount, youthCount, seniorCount, preferentialCount,
+                    selectedSeats, seatIds,
+                    quotedTotalPrice, quotedDiscountAmount, quotedDiscountDescription,
+                    holdId, holdExpiresAt, attemptId
+            );
+        }
+        
+        public SeatSelectionResult withQuote(
+                int quotedTotalPrice,
+                int quotedDiscountAmount,
+                String quotedDiscountDescription
+        ) {
+            return new SeatSelectionResult(
+                    movie, showtime, adultCount, youthCount, seniorCount, preferentialCount,
+                    selectedSeats, seatIds,
+                    quotedTotalPrice, quotedDiscountAmount, quotedDiscountDescription,
+                    holdId, holdExpiresAt, attemptId
+            );
+        }
+    }
 
+    private final MovieClient movieClient;
     private final Consumer<SeatSelectionResult> onConfirmSelection;
     private final Runnable onBackToShowtimes;
 
@@ -67,9 +110,10 @@ public class SeatPanel extends JPanel {
 
     // 좌석 상태
     private final Set<String> occupiedSeats = new HashSet<>();
+    private final Map<String, Long> seatIdByCode = new HashMap<>();
+    private final Map<Long, String> seatCodeById = new HashMap<>();
     private final Map<Long, Set<String>> bookedSeatsByShowtime = new HashMap<>();
     private final List<String> selectedSeats = new ArrayList<>();
-//    private final Set<String> selectedSeats = new LinkedHashSet<>();
     private final Map<String, JToggleButton> seatButtonMap = new HashMap<>();
 
     // 좌측 인원 UI
@@ -97,9 +141,11 @@ public class SeatPanel extends JPanel {
     private final JButton confirmButton = new JButton("내용 확인");
 
     public SeatPanel(
+            MovieClient movieClient,
             Consumer<SeatSelectionResult> onConfirmSelection,
             Runnable onBackToShowtimes
     ) {
+        this.movieClient = movieClient;
         this.onConfirmSelection = onConfirmSelection;
         this.onBackToShowtimes = onBackToShowtimes;
 
@@ -136,7 +182,12 @@ public class SeatPanel extends JPanel {
             sideTimeHallLabel.setText(
                     showtime.startsAt().format(TIME_FORMAT) + "  /  " + showtime.auditoriumName()
             );
-            loadSeatMap(showtime.showtimeId());
+            if (!loadSeatMap(showtime.showtimeId())) {
+                if (onBackToShowtimes != null) {
+                    onBackToShowtimes.run();
+                }
+                return;
+            }
         }
 
         updateAllStates();
@@ -145,15 +196,31 @@ public class SeatPanel extends JPanel {
     /**
      * TODO: 추후 팀원이 좌석 조회 API 구현 시 이 메서드 내부만 서버 호출로 교체
      */
-    private void loadSeatMap(long showtimeId) {
+    /**
+     * 서버에서 회차별 좌석 배치 및 점유 상태를 조회하여 좌석 버튼 상태에 반영
+     */
+    private boolean loadSeatMap(long showtimeId) {
+        SeatMapResult result = movieClient.getSeatMap(showtimeId);
+        if (!result.success()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    toSeatMapErrorMessage(result.errorCode()),
+                    "좌석 조회 실패",
+                    JOptionPane.WARNING_MESSAGE
+            );
+            return false;
+        }
+
         occupiedSeats.clear();
-
-        // 임시 예매 완료 좌석 더미 데이터 (회차 ID에 따라 약간 다르게 시연용 배치)
-        List<String> dummyOccupied = (showtimeId % 2 == 0)
-                ? List.of("A4", "A5", "B7", "C3", "C4", "D6", "E8", "F2")
-                : List.of("B3", "B4", "C6", "D2", "D7", "E5");
-
-        occupiedSeats.addAll(dummyOccupied);
+        seatIdByCode.clear();
+        seatCodeById.clear();
+        for (SeatInfo seat : result.seats()) {
+            seatIdByCode.put(seat.seatName(), seat.seatId());
+            seatCodeById.put(seat.seatId(), seat.seatName());
+            if (!seat.available()) {
+                occupiedSeats.add(seat.seatName());
+            }
+        }
         if (bookedSeatsByShowtime.containsKey(showtimeId)) {
             occupiedSeats.addAll(bookedSeatsByShowtime.get(showtimeId));
         }
@@ -167,6 +234,21 @@ public class SeatPanel extends JPanel {
             btn.setEnabled(!isOccupied);
             styleSeatButton(btn, isOccupied, false);
         }
+        return true;
+    }
+
+    private String toSeatMapErrorMessage(SeatMapErrorCode errorCode) {
+        if (errorCode == null) {
+            return "좌석 정보를 불러오지 못했습니다.";
+        }
+        return switch (errorCode) {
+            case SHOWTIME_CLOSED -> "이미 상영이 시작되어 좌석을 선택할 수 없는 회차입니다.";
+            case SHOWTIME_NOT_FOUND -> "선택한 상영 회차 정보를 찾을 수 없습니다.";
+            case INVALID_INPUT -> "잘못된 회차 요청입니다.";
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.";
+            case REQUEST_TIMEOUT -> "서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.";
+            case SERVER_ERROR -> "서버 오류로 좌석 정보를 불러오지 못했습니다.";
+        };
     }
 
     // =====================================================
@@ -226,7 +308,7 @@ public class SeatPanel extends JPanel {
         JPanel stepPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         stepPanel.setOpaque(false);
 
-        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "모의 결제"};
+        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "결제"};
 
         for (int i = 0; i < steps.length; i++) {
             JLabel stepLabel = new JLabel(steps[i]);
@@ -328,7 +410,7 @@ public class SeatPanel extends JPanel {
         maxNote.setForeground(UI.COLOR_TEXT_MAIN);
         maxNote.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel priceNote = new JLabel("시연 기본요금 1인 12,000원");
+        JLabel priceNote = new JLabel("기본요금 1인 12,000원");
         priceNote.setFont(new Font(UI.FONT, Font.PLAIN, 11));
         priceNote.setForeground(UI.COLOR_TEXT_SUB);
         priceNote.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -436,12 +518,12 @@ public class SeatPanel extends JPanel {
         rightStatus.setOpaque(false);
 
         seatLimitWarningLabel.setFont(new Font(UI.FONT, Font.BOLD, 12));
-        seatLimitWarningLabel.setForeground(SEAT_SELECTED_PINK);
+        seatLimitWarningLabel.setForeground(UI.COLOR_SELECTED_SEAT);
 
         seatCountBadge.setFont(new Font(UI.FONT, Font.BOLD, 12));
         seatCountBadge.setForeground(Color.WHITE);
         seatCountBadge.setOpaque(true);
-        seatCountBadge.setBackground(SCREEN_BAR_BG);
+        seatCountBadge.setBackground(UI.COLOR_SCREEN_BAR_BG);
         seatCountBadge.setBorder(new EmptyBorder(5, 12, 5, 12));
 
         rightStatus.add(seatLimitWarningLabel);
@@ -456,7 +538,7 @@ public class SeatPanel extends JPanel {
         centerStage.setOpaque(false);
 
         JPanel screenBar = new JPanel(new GridBagLayout());
-        screenBar.setBackground(SCREEN_BAR_BG);
+        screenBar.setBackground(UI.COLOR_SCREEN_BAR_BG);
         screenBar.setBorder(new LineBorder(new Color(70, 84, 108), 1, true));
         screenBar.setMaximumSize(new Dimension(460, 28));
         screenBar.setPreferredSize(new Dimension(460, 28));
@@ -522,8 +604,8 @@ public class SeatPanel extends JPanel {
         JPanel legendPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 18, 0));
         legendPanel.setOpaque(false);
         legendPanel.add(createLegendItem(Color.WHITE, "선택 가능", Color.WHITE));
-        legendPanel.add(createLegendItem(SEAT_SELECTED_PINK, "선택한 좌석", SEAT_SELECTED_PINK));
-        legendPanel.add(createLegendItem(SEAT_OCCUPIED_BG, "예매된 좌석", UI.COLOR_TEXT_SUB));
+        legendPanel.add(createLegendItem(UI.COLOR_SELECTED_SEAT, "선택한 좌석", UI.COLOR_SELECTED_SEAT));
+        legendPanel.add(createLegendItem(UI.COLOR_OCCUPIED_SEAT, "예매된 좌석", UI.COLOR_TEXT_SUB));
 
         darkCard.add(topBar, BorderLayout.NORTH);
         darkCard.add(centerStage, BorderLayout.CENTER);
@@ -590,10 +672,10 @@ public class SeatPanel extends JPanel {
 
     private void styleSeatButton(JToggleButton btn, boolean occupied, boolean selected) {
         if (occupied) {
-            btn.setBackground(SEAT_OCCUPIED_BG);
-            btn.setForeground(SEAT_OCCUPIED_FG);
+            btn.setBackground(UI.COLOR_OCCUPIED_SEAT);
+            btn.setForeground(UI.COLOR_OCCUPIED_SEAT_FG);
         } else if (selected) {
-            btn.setBackground(SEAT_SELECTED_PINK);
+            btn.setBackground(UI.COLOR_SELECTED_SEAT);
             btn.setForeground(UI.COLOR_TEXT_MAIN);
         } else {
             btn.setBackground(Color.WHITE);
@@ -746,10 +828,12 @@ public class SeatPanel extends JPanel {
         confirmButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
         confirmButton.setPreferredSize(new Dimension(200, 42));
         confirmButton.setEnabled(false);
-
         confirmButton.addActionListener(e -> {
             if (onConfirmSelection != null) {
-                onConfirmSelection.accept(buildResult());
+                SeatSelectionResult result = buildResult();
+                if (result != null) {
+                    onConfirmSelection.accept(result);
+                }
             }
         });
 
@@ -782,6 +866,125 @@ public class SeatPanel extends JPanel {
         panel.add(bottomBox, BorderLayout.SOUTH);
 
         return panel;
+    }
+
+//    private void requestSeatHoldAndProceed() {
+//        if (currentShowtime == null || selectedSeats.isEmpty()) {
+//            return;
+//        }
+//
+//        String token = (sessionTokenSupplier != null) ? sessionTokenSupplier.get() : null;
+//        if (token == null || token.isBlank()) {
+//            if (onLoginRequired != null) {
+//                onLoginRequired.accept(this::requestSeatHoldAndProceed);
+//            }
+//            return;
+//        }
+//
+//        List<String> sortedSeats = new ArrayList<>(selectedSeats);
+//        sortedSeats.sort(Comparator.naturalOrder());
+//
+//        List<Long> seatIds = new ArrayList<>();
+//        for (String code : sortedSeats) {
+//            Long id = seatIdByCode.get(code);
+//            if (id == null) {
+//                JOptionPane.showMessageDialog(this, "좌석 식별 정보를 찾을 수 없습니다: " + code);
+//                return;
+//            }
+//            seatIds.add(id);
+//        }
+//
+//        if (currentAttemptId == null) {
+//            currentAttemptId = UUID.randomUUID();
+//        }
+//
+//        AudienceCounts audience = new AudienceCounts(adultCount, youthCount, seniorCount, preferentialCount);
+//        SeatHoldRequest request = new SeatHoldRequest(
+//                token,
+//                currentAttemptId,
+//                currentShowtime.showtimeId(),
+//                audience,
+//                seatIds
+//        );
+//
+//        confirmButton.setEnabled(false);
+//        SeatHoldResult holdResult = bookingClient.holdSeats(request);
+//        updateAllStates();
+//
+//        if (!holdResult.success()) {
+//            JOptionPane.showMessageDialog(
+//                    this,
+//                    toSeatHoldErrorMessage(holdResult),
+//                    "좌석 확보 실패",
+//                    JOptionPane.WARNING_MESSAGE
+//            );
+//            if (holdResult.errorCode() == SeatHoldErrorCode.SEAT_CONFLICT) {
+//                selectedSeats.clear();
+//                loadSeatMap(currentShowtime.showtimeId());
+//                updateAllStates();
+//            } else if (holdResult.errorCode() == SeatHoldErrorCode.HOLD_EXPIRED) {
+//                currentAttemptId = UUID.randomUUID();
+//            }
+//            return;
+//        }
+//
+//        this.activeHoldId = holdResult.holdId();
+//        if (onConfirmSelection != null) {
+//            onConfirmSelection.accept(buildResult(sortedSeats, seatIds, holdResult));
+//        }
+//    }
+//
+//    /**
+//     * BookingConfirmPanel에서 '좌석 수정'으로 돌아오거나 로그아웃 시 기존 임시 확보 해제
+//     */
+//    public void releaseActiveHoldAndReload() {
+//        releaseActiveHoldIfNeeded();
+//        if (currentShowtime != null) {
+//            selectedSeats.clear();
+//            loadSeatMap(currentShowtime.showtimeId());
+//            updateAllStates();
+//        }
+//    }
+//
+//    public void clearActiveHoldState() {
+//        this.activeHoldId = null;
+//        this.currentAttemptId = UUID.randomUUID();
+//    }
+//
+//    private void releaseActiveHoldIfNeeded() {
+//        if (activeHoldId == null) {
+//            return;
+//        }
+//        String token = (sessionTokenSupplier != null) ? sessionTokenSupplier.get() : null;
+//        if (token != null && !token.isBlank()) {
+//            bookingClient.releaseSeatHold(new ReleaseSeatHoldRequest(token, activeHoldId));
+//        }
+//        activeHoldId = null;
+//        currentAttemptId = UUID.randomUUID();
+//    }
+
+    private String toSeatHoldErrorMessage(SeatHoldResult result) {
+        SeatHoldErrorCode code = result.errorCode();
+        if (code == null) {
+            return "좌석을 임시 확보하지 못했습니다.";
+        }
+        if (code == SeatHoldErrorCode.SEAT_CONFLICT && !result.conflictSeatIds().isEmpty()) {
+            List<String> conflictNames = result.conflictSeatIds().stream()
+                    .map(id -> seatCodeById.getOrDefault(id, "#" + id))
+                    .toList();
+            return "이미 다른 사용자가 선택했거나 예매된 좌석이 포함되어 있습니다.\n충돌 좌석: " + String.join(", ", conflictNames);
+        }
+        return switch (code) {
+            case SESSION_EXPIRED -> "로그인 세션이 만료되었습니다. 다시 로그인해 주세요.";
+            case SHOWTIME_NOT_FOUND -> "선택한 상영 회차를 찾을 수 없습니다.";
+            case SHOWTIME_CLOSED -> "이미 상영이 시작되어 예매할 수 없는 회차입니다.";
+            case SEAT_CONFLICT -> "선택한 좌석 중 이미 점유된 좌석이 있습니다. 좌석을 다시 선택해 주세요.";
+            case HOLD_EXPIRED -> "좌석 임시 확보 시간이 만료되었습니다. 다시 시도해 주세요.";
+            case INVALID_INPUT -> "선택한 인원과 좌석 정보가 올바르지 않습니다.";
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.";
+            case REQUEST_TIMEOUT -> "서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.";
+            case SERVER_ERROR -> "서버 오류로 좌석을 확보하지 못했습니다.";
+        };
     }
 
     // =====================================================
@@ -902,6 +1105,16 @@ public class SeatPanel extends JPanel {
         List<String> sortedSeats = new ArrayList<>(selectedSeats);
         sortedSeats.sort(Comparator.naturalOrder());
 
+        List<Long> seatIds = new ArrayList<>();
+        for (String code : sortedSeats) {
+            Long id = seatIdByCode.get(code);
+            if (id == null) {
+                JOptionPane.showMessageDialog(this, "좌석 식별 정보를 찾을 수 없습니다: " + code);
+                return null;
+            }
+            seatIds.add(id);
+        }
+
         return new SeatSelectionResult(
                 currentMovie,
                 currentShowtime,
@@ -910,10 +1123,63 @@ public class SeatPanel extends JPanel {
                 seniorCount,
                 preferentialCount,
                 sortedSeats,
+                seatIds,
                 priceInfo.finalPrice,
                 priceInfo.discountAmount,
-                priceInfo.discountNote
+                priceInfo.discountNote,
+                null,
+                null,
+                null
         );
+    }
+
+    public String getSeatCodeById(long seatId) {
+        return seatCodeById.getOrDefault(seatId, "#" + seatId);
+    }
+
+    public void reloadCurrentShowtimeSeats() {
+        if (currentShowtime != null) {
+            selectedSeats.clear();
+            loadSeatMap(currentShowtime.showtimeId());
+            updateAllStates();
+        }
+    }
+    
+    public void reloadCurrentShowtimeSeatsAndDeselect(List<Long> conflictSeatIds) {
+        if (currentShowtime == null) {
+            return;
+        }
+        Set<String> conflictCodes = new HashSet<>();
+        if (conflictSeatIds != null) {
+            for (Long id : conflictSeatIds) {
+                String code = seatCodeById.get(id);
+                if (code != null) {
+                    conflictCodes.add(code);
+                }
+            }
+        }
+
+        List<String> preservedSeats = new ArrayList<>();
+        for (String code : selectedSeats) {
+            if (!conflictCodes.contains(code)) {
+                preservedSeats.add(code);
+            }
+        }
+
+        selectedSeats.clear();
+        if (!loadSeatMap(currentShowtime.showtimeId())) {
+            return;
+        }
+
+        for (String code : preservedSeats) {
+            JToggleButton btn = seatButtonMap.get(code);
+            if (btn != null && btn.isEnabled() && !occupiedSeats.contains(code)) {
+                btn.setSelected(true);
+                selectedSeats.add(code);
+                styleSeatButton(btn, false, true);
+            }
+        }
+        updateAllStates();
     }
 
     private void setScaledPoster(JLabel target, String posterRef, int w, int h) {

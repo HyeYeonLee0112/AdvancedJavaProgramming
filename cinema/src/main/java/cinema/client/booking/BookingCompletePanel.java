@@ -1,10 +1,11 @@
 package cinema.client.booking;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.client.booking.PaymentPanel.PaymentResult;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.ShowtimeSummary;
+import cinema.dto.booking.BookingDetail;
 
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
@@ -29,7 +30,7 @@ public class BookingCompletePanel extends JPanel {
     private final Runnable onBookAnotherMovie;
 
     // 상단 예매번호
-    private final JLabel bookingNumberValueLabel = new JLabel("DEMO-001");
+    private final JLabel bookingNumberValueLabel = new JLabel("-");
 
     // 영화 정보 영역
     private final JLabel posterLabel = new JLabel();
@@ -68,13 +69,77 @@ public class BookingCompletePanel extends JPanel {
             return;
         }
 
-        bookingNumberValueLabel.setText(paymentResult.bookingNumber());
-        paymentMethodValueLabel.setText(paymentResult.paymentMethod() + "  /  모의 결제");
-
         SeatSelectionResult selection = paymentResult.selection();
+        BookingDetail detail = paymentResult.detail();
+
+        if (detail != null) {
+            BookingDetail.BookingSummary summary = detail.summary();
+            bookingNumberValueLabel.setText(summary.bookingNumber());
+            paymentMethodValueLabel.setText(formatPaymentMethod(detail.paymentMethod()));
+
+            movieTitleLabel.setText(summary.movieTitle());
+            if (detail.rating() != null && !detail.rating().isBlank()) {
+                String genreText = (selection != null && selection.movie() != null)
+                        ? selection.movie().genre() + "  /  "
+                        : "";
+                movieMetaLabel.setText(detail.rating() + "  /  " + genreText + detail.runtimeMinutes() + "분");
+            } else {
+                movieMetaLabel.setText(detail.runtimeMinutes() + "분");
+            }
+
+            if (selection != null && selection.movie() != null) {
+                setScaledPoster(posterLabel, selection.movie().posterRef(), 76, 108);
+            } else {
+                posterLabel.setIcon(null);
+            }
+
+            LocalDateTime start = summary.startsAt();
+            int runtime = detail.runtimeMinutes() > 0 ? detail.runtimeMinutes() : 120;
+            LocalDateTime end = start.plusMinutes(runtime);
+
+            dateValueLabel.setText(start.toLocalDate().format(DATE_FORMAT));
+            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate())
+                    ? end.toLocalDate().format(DATE_FORMAT) + " "
+                    : "";
+            timeHallValueLabel.setText(
+                    start.format(TIME_FORMAT) + " ~ " + endPrefix + end.format(TIME_FORMAT)
+                            + "  /  " + summary.auditoriumName()
+            );
+
+            List<String> peopleParts = new ArrayList<>();
+            if (summary.audience().general() > 0) peopleParts.add("일반 " + summary.audience().general() + "명");
+            if (summary.audience().youth() > 0) peopleParts.add("청소년 " + summary.audience().youth() + "명");
+            if (summary.audience().senior() > 0) peopleParts.add("경로 " + summary.audience().senior() + "명");
+            if (summary.audience().preferential() > 0) peopleParts.add("우대 " + summary.audience().preferential() + "명");
+            peopleValueLabel.setText(String.join("  /  ", peopleParts));
+
+            List<String> seatNames = summary.seats().stream()
+                    .map(BookingDetail.BookedSeat::seatName)
+                    .toList();
+            seatsValueLabel.setText(String.join(", ", seatNames));
+
+            rawPriceValueLabel.setText(String.format("%,d원", detail.priceQuote().baseAmount()));
+            if (detail.priceQuote().discountAmount() > 0) {
+                discountRowPanel.setVisible(true);
+                int rate = detail.priceQuote().discountRate();
+                discountTitleLabel.setText(rate > 0 ? "할인 (" + rate + "%)" : "할인 적용");
+                discountValueLabel.setText(String.format("-%,d원", detail.priceQuote().discountAmount()));
+            } else {
+                discountRowPanel.setVisible(false);
+            }
+            finalPriceValueLabel.setText(String.format("%,d원", detail.priceQuote().totalAmount()));
+
+            revalidate();
+            repaint();
+            return;
+        }
+
+        bookingNumberValueLabel.setText(paymentResult.bookingNumber());
+        paymentMethodValueLabel.setText(paymentResult.paymentMethod());
         if (selection == null) {
             return;
         }
+        // (기존 fallback 코드 그대로 유지)
 
         MovieSummary movie = selection.movie();
         ShowtimeSummary showtime = selection.showtime();
@@ -100,7 +165,9 @@ public class BookingCompletePanel extends JPanel {
 
             dateValueLabel.setText(start.toLocalDate().format(DATE_FORMAT));
 
-            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate()) ? "익일 " : "";
+            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate())
+                    ? end.toLocalDate().format(DATE_FORMAT) + " "
+                    : "";
             String timeText = start.format(TIME_FORMAT) + " ~ " + endPrefix + end.format(TIME_FORMAT)
                     + "  /  " + showtime.auditoriumName();
             timeHallValueLabel.setText(timeText);
@@ -373,5 +440,17 @@ public class BookingCompletePanel extends JPanel {
         ImageIcon original = new ImageIcon(url);
         Image scaled = original.getImage().getScaledInstance(w, h, Image.SCALE_SMOOTH);
         target.setIcon(new ImageIcon(scaled));
+    }
+    
+    private static String formatPaymentMethod(cinema.dto.booking.PaymentMethod method) {
+        if (method == null) {
+            return "카드";
+        }
+        return switch (method) {
+            case CARD -> "카드";
+            case BANK_TRANSFER -> "무통장입금";
+            case SAMSUNG_PAY -> "삼성페이";
+            case KAKAO_PAY -> "카카오페이";
+        };
     }
 }

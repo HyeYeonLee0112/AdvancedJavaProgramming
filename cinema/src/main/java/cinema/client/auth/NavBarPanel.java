@@ -86,7 +86,8 @@ public class NavBarPanel extends JPanel {
                 this.onLogout.run();
             }
         });
-
+        
+        rightPanel.add(createNavButton("관리자 모드", "ADMIN_AUTH"));
         rightPanel.add(createNavButton("예매 내역", "HISTORY"));
         rightPanel.add(loginButton);
         rightPanel.add(signupButton);
@@ -145,6 +146,7 @@ public class NavBarPanel extends JPanel {
                 case "HOME" -> btnText.equals("홈");
                 case "MOVIES" -> btnText.equals("영화");
                 case "BOOKING" -> btnText.equals("예매");
+                case "ADMIN_AUTH", "ADMIN_HOME" -> btnText.equals("관리자 모드");
                 case "HISTORY" -> btnText.equals("예매 내역");
                 case "AUTH" -> btnText.equals("로그인");
                 default -> false;
