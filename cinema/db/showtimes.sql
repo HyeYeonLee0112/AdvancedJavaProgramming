@@ -52,14 +52,29 @@ SET @first_day = CURRENT_DATE;
 INSERT INTO auditoriums (name) VALUES ('1관'), ('2관')
 ON DUPLICATE KEY UPDATE name = auditoriums.name;
 
--- 각 관을 A1~A4 네 자리로 만들어 잔여석을 손으로 확인할 수 있게 함
+-- Swing 화면의 A~F행과 1~8열에 맞춰 모든 상영관의 빠진 좌석을 추가함
 INSERT INTO seats (auditorium_id, seat_row, seat_number)
-SELECT a.auditorium_id, 'A', n.seat_number
+SELECT a.auditorium_id, r.seat_row, n.seat_number
 FROM auditoriums a
 CROSS JOIN (
-    SELECT 1 AS seat_number UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+    SELECT 'A' AS seat_row
+    UNION ALL SELECT 'B'
+    UNION ALL SELECT 'C'
+    UNION ALL SELECT 'D'
+    UNION ALL SELECT 'E'
+    UNION ALL SELECT 'F'
+) r
+CROSS JOIN (
+    SELECT 1 AS seat_number
+    UNION ALL SELECT 2
+    UNION ALL SELECT 3
+    UNION ALL SELECT 4
+    UNION ALL SELECT 5
+    UNION ALL SELECT 6
+    UNION ALL SELECT 7
+    UNION ALL SELECT 8
 ) n
-WHERE a.name IN ('1관', '2관')
+ORDER BY a.auditorium_id, r.seat_row, n.seat_number
 ON DUPLICATE KEY UPDATE seat_id = seats.seat_id;
 
 -- 기존 movies.id를 참조하고 같은 관·시작 시각의 회차는 다시 만들지 않음
