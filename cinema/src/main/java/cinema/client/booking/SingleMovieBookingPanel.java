@@ -310,6 +310,9 @@ public class SingleMovieBookingPanel extends JPanel {
             int idx = timeComboBox.getSelectedIndex();
             selectedTimeBand = timeBands[idx];
             clearShowtimeSelection();
+            if (activeShowtimeLoad != null) {
+                return;
+            }
             renderAuditoriumShowtimes(activeShowtimes);
         });
 
@@ -625,6 +628,7 @@ public class SingleMovieBookingPanel extends JPanel {
             activeShowtimeLoad.cancel(true);
         }
 
+        activeShowtimes.clear();
         clearShowtimeSelection();
         auditoriumListPanel.removeAll();
         JLabel loading = new JLabel("상영 일정을 불러오는 중입니다...");
