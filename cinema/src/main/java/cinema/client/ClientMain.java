@@ -31,14 +31,15 @@ import cinema.client.booking.PaymentPanel;
 import cinema.client.booking.BookingCompletePanel;
 import cinema.client.booking.BookingHistoryPanel;
 import cinema.client.transport.AuthClient;
+import cinema.client.transport.BookingClient;
 import cinema.client.transport.MovieClient;
 import cinema.client.transport.SocketAuthClient;
+import cinema.client.transport.SocketBookingClient;
 import cinema.client.transport.SocketMovieClient;
 import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.ShowtimeSummary;
-
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -61,10 +62,13 @@ public class ClientMain extends JFrame {
         JPanel rootPanel = new JPanel(new BorderLayout());
 
         final boolean[] isLoggedIn = {false};
+        final String[] sessionToken = {null};
         final String[] pendingPageAfterLogin = {null};
+        final Runnable[] pendingActionAfterLogin = {null};
 
         final SeatSelectionResult[] pendingPaymentSelection = {null};
         final PaymentPanel[] paymentPanelHolder = new PaymentPanel[1];
+        final SeatPanel[] seatPanelHolder = new SeatPanel[1];
 
         navBarPanel = new NavBarPanel(
                 page -> {
@@ -77,13 +81,19 @@ public class ClientMain extends JFrame {
                     showPage(page);
                 },
                 () -> {
+                    if (seatPanelHolder[0] != null) {
+                        seatPanelHolder[0].releaseActiveHoldAndReload();
+                    }
                     isLoggedIn[0] = false;
+                    sessionToken[0] = null;
                     pendingPaymentSelection[0] = null;
                     pendingPageAfterLogin[0] = null;
+                    pendingActionAfterLogin[0] = null;
                     navBarPanel.setLoggedInUser(null);
                     JOptionPane.showMessageDialog(frame, "로그아웃됐어요.");
 
-                    if ("PAYMENT".equals(currentPageKey)
+                    if ("CONFIRM".equals(currentPageKey)
+                            || "PAYMENT".equals(currentPageKey)
                             || "COMPLETE".equals(currentPageKey)
                             || "HISTORY".equals(currentPageKey)) {
                         showPage("HOME");
@@ -120,9 +130,14 @@ public class ClientMain extends JFrame {
 
         AuthPanel authPanel = new AuthPanel(authClient, result -> {
             isLoggedIn[0] = true;
+            sessionToken[0] = result.sessionToken();
             navBarPanel.setLoggedInUser(result.displayName());
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
-            if (pendingPaymentSelection[0] != null) {
+            if (pendingActionAfterLogin[0] != null) {
+                Runnable action = pendingActionAfterLogin[0];
+                pendingActionAfterLogin[0] = null;
+                action.run();
+            } else if (pendingPaymentSelection[0] != null) {
                 SeatSelectionResult pending = pendingPaymentSelection[0];
                 pendingPaymentSelection[0] = null;
                 paymentPanelHolder[0].setPaymentData(pending);
@@ -136,9 +151,6 @@ public class ClientMain extends JFrame {
             }
         });
 
-        
-        // 예매 내용 확인 창
-        final SeatPanel[] seatPanelHolder = new SeatPanel[1];
 
         // 예매 내용 확인 창
         BookingHistoryPanel bookingHistoryPanel = new BookingHistoryPanel(
@@ -164,6 +176,7 @@ public class ClientMain extends JFrame {
                                 paymentResult.selection().selectedSeats()
                         );
                     }
+                    seatPanelHolder[0].clearActiveHoldState();
                     bookingHistoryPanel.addBooking(paymentResult);
                     bookingCompletePanel.setCompleteData(paymentResult);
                     showPage("COMPLETE");
@@ -175,8 +188,11 @@ public class ClientMain extends JFrame {
         PaymentPanel paymentPanel = paymentPanelHolder[0];
         contentPanel.add(paymentPanel, "PAYMENT");
 
+        BookingClient bookingClient = new SocketBookingClient();
+
         BookingConfirmPanel bookingConfirmPanel = new BookingConfirmPanel(
                 () -> {
+                    seatPanelHolder[0].releaseActiveHoldAndReload();
                     showPage("SEAT");
                 },
                 confirmedResult -> {
@@ -190,10 +206,17 @@ public class ClientMain extends JFrame {
                     showPage("PAYMENT");
                 }
         );
-        
+
         final String[] previousShowtimePage = {"MOVIE_SHOWTIME"};
         SeatPanel seatPanel = new SeatPanel(
                 movieClient,
+                bookingClient,
+                () -> sessionToken[0],
+                afterLoginAction -> {
+                    pendingActionAfterLogin[0] = afterLoginAction;
+                    JOptionPane.showMessageDialog(frame, "좌석을 선택 완료하려면 먼저 로그인해 주세요.");
+                    showPage("AUTH");
+                },
                 selectionResult -> {
                     bookingConfirmPanel.setBookingData(selectionResult);
                     showPage("CONFIRM");
