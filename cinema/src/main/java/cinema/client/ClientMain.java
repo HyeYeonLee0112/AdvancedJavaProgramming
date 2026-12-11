@@ -98,6 +98,9 @@ public class ClientMain extends JFrame {
                     showPage(page);
                 },
                 () -> {
+                	if (paymentPanelHolder[0] != null) {
+                        paymentPanelHolder[0].stopTimer();
+                    }
                     releaseActiveHold.run();
                     isLoggedIn[0] = false;
                     sessionToken[0] = null;
@@ -230,7 +233,11 @@ public class ClientMain extends JFrame {
             sessionToken[0] = result.sessionToken();
             navBarPanel.setLoggedInUser(result.displayName());
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
-            if (pendingPaymentSelection[0] != null) {
+            if ("PAYMENT".equals(pendingPageAfterLogin[0]) && paymentPanelHolder[0] != null) {
+                pendingPageAfterLogin[0] = null;
+                showPage("PAYMENT");
+                paymentPanelHolder[0].onRestoredAfterLogin();
+            } else if (pendingPaymentSelection[0] != null) {
                 SeatSelectionResult pending = pendingPaymentSelection[0];
                 pendingPaymentSelection[0] = null;
                 showPage("CONFIRM");
@@ -243,7 +250,6 @@ public class ClientMain extends JFrame {
                 showPage("HOME");
             }
         });
-
 
         // 예매 내용 확인 창
         BookingHistoryPanel bookingHistoryPanel = new BookingHistoryPanel(
@@ -261,7 +267,11 @@ public class ClientMain extends JFrame {
         );
         contentPanel.add(bookingCompletePanel, "COMPLETE");
 
+        final String[] previousShowtimePage = {"MOVIE_SHOWTIME"};
+
         paymentPanelHolder[0] = new PaymentPanel(
+                bookingClient,
+                () -> sessionToken[0],
                 paymentResult -> {
                     if (paymentResult.selection() != null && paymentResult.selection().showtime() != null) {
                         seatPanelHolder[0].markSeatsBooked(
@@ -275,11 +285,27 @@ public class ClientMain extends JFrame {
                     showPage("COMPLETE");
                 },
                 () -> {
-                    // PaymentPanel에서 '좌석 수정'으로 돌아갈 때 임시 확보 해제
                     releaseActiveHold.run();
                     showPage("CONFIRM");
+                },
+                conflictSeatIds -> {
+                    activeHoldId[0] = null;
+                    seatPanelHolder[0].reloadCurrentShowtimeSeatsAndDeselect(conflictSeatIds);
+                    showPage("SEAT");
+                },
+                () -> {
+                    activeHoldId[0] = null;
+                    showPage(previousShowtimePage[0]);
+                },
+                () -> {
+                    isLoggedIn[0] = false;
+                    sessionToken[0] = null;
+                    navBarPanel.setLoggedInUser(null);
+                    pendingPageAfterLogin[0] = "PAYMENT";
+                    showPage("AUTH");
                 }
         );
+        
         PaymentPanel paymentPanel = paymentPanelHolder[0];
         contentPanel.add(paymentPanel, "PAYMENT");
 
@@ -302,7 +328,6 @@ public class ClientMain extends JFrame {
         );
         confirmPanelHolder[0] = bookingConfirmPanel;
 
-        final String[] previousShowtimePage = {"MOVIE_SHOWTIME"};
         SeatPanel seatPanel = new SeatPanel(
                 movieClient,
                 selectionResult -> {

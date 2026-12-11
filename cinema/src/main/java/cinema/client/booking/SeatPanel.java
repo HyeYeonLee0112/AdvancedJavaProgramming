@@ -80,6 +80,19 @@ public class SeatPanel extends JPanel {
                     holdId, holdExpiresAt, attemptId
             );
         }
+        
+        public SeatSelectionResult withQuote(
+                int quotedTotalPrice,
+                int quotedDiscountAmount,
+                String quotedDiscountDescription
+        ) {
+            return new SeatSelectionResult(
+                    movie, showtime, adultCount, youthCount, seniorCount, preferentialCount,
+                    selectedSeats, seatIds,
+                    quotedTotalPrice, quotedDiscountAmount, quotedDiscountDescription,
+                    holdId, holdExpiresAt, attemptId
+            );
+        }
     }
 
     private final MovieClient movieClient;
@@ -1132,6 +1145,43 @@ public class SeatPanel extends JPanel {
             loadSeatMap(currentShowtime.showtimeId());
             updateAllStates();
         }
+    }
+    
+    public void reloadCurrentShowtimeSeatsAndDeselect(List<Long> conflictSeatIds) {
+        if (currentShowtime == null) {
+            return;
+        }
+        Set<String> conflictCodes = new HashSet<>();
+        if (conflictSeatIds != null) {
+            for (Long id : conflictSeatIds) {
+                String code = seatCodeById.get(id);
+                if (code != null) {
+                    conflictCodes.add(code);
+                }
+            }
+        }
+
+        List<String> preservedSeats = new ArrayList<>();
+        for (String code : selectedSeats) {
+            if (!conflictCodes.contains(code)) {
+                preservedSeats.add(code);
+            }
+        }
+
+        selectedSeats.clear();
+        if (!loadSeatMap(currentShowtime.showtimeId())) {
+            return;
+        }
+
+        for (String code : preservedSeats) {
+            JToggleButton btn = seatButtonMap.get(code);
+            if (btn != null && btn.isEnabled() && !occupiedSeats.contains(code)) {
+                btn.setSelected(true);
+                selectedSeats.add(code);
+                styleSeatButton(btn, false, true);
+            }
+        }
+        updateAllStates();
     }
 
     private void setScaledPoster(JLabel target, String posterRef, int w, int h) {
