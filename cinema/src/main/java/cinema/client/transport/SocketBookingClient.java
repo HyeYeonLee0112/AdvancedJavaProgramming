@@ -1,9 +1,12 @@
 package cinema.client.transport;
 
 import cinema.dto.booking.BookingAttemptResult;
+import cinema.dto.booking.BookingDetailResult;
 import cinema.dto.booking.BookingErrorCode;
+import cinema.dto.booking.CancelBookingResult;
 import cinema.dto.booking.CreateBookingRequest;
 import cinema.dto.booking.CreateBookingResult;
+import cinema.dto.booking.MyBookingsResult;
 import cinema.dto.booking.PriceQuote;
 import cinema.dto.booking.QuoteErrorCode;
 import cinema.dto.booking.QuoteRequest;
@@ -27,6 +30,7 @@ public final class SocketBookingClient implements BookingClient {
     private static final InetSocketAddress SERVER_ADDRESS = new InetSocketAddress("127.0.0.1", 5100);
     private static final int CONNECT_TIMEOUT_MILLIS = 2_000;
     private static final int READ_TIMEOUT_MILLIS = 5_000;
+    private static final int MAX_BOOKING_NUMBER_LENGTH = 40;
 
     // S05와 동일한 서버에 접속하고 요금 응답 또는 오류 코드를 읽음
     @Override
@@ -148,6 +152,37 @@ public final class SocketBookingClient implements BookingClient {
         } catch (IllegalArgumentException | DateTimeParseException error) {
             return BookingAttemptResult.failure(BookingErrorCode.SERVER_ERROR);
         }
+    }
+
+    // 목록 명령을 연결하기 전까지 빈 내역 대신 임시 실패를 반환함
+    @Override
+    public MyBookingsResult listMyBookings(String sessionToken) {
+        return MyBookingsResult.failure(BookingErrorCode.SERVER_ERROR);
+    }
+
+    // 예매번호를 확인하고 상세 조회의 소켓 연결 전에는 임시 실패를 반환함
+    @Override
+    public BookingDetailResult getMyBooking(String sessionToken, String bookingNumber) {
+        boolean invalidBookingNumber = isInvalidBookingNumber(bookingNumber);
+        if (invalidBookingNumber) {
+            return BookingDetailResult.failure(BookingErrorCode.INVALID_INPUT);
+        }
+        return BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
+    }
+
+    // 예매번호를 확인하고 전체 취소의 소켓 연결 전에는 임시 실패를 반환함
+    @Override
+    public CancelBookingResult cancelBooking(String sessionToken, String bookingNumber) {
+        boolean invalidBookingNumber = isInvalidBookingNumber(bookingNumber);
+        if (invalidBookingNumber) {
+            return CancelBookingResult.failure(BookingErrorCode.INVALID_INPUT);
+        }
+        return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+    }
+
+    // 상세 조회와 취소에 필요한 예매번호가 비어 있거나 저장 길이를 넘는지 확인함
+    private static boolean isInvalidBookingNumber(String bookingNumber) {
+        return bookingNumber == null || bookingNumber.isBlank() || bookingNumber.length() > MAX_BOOKING_NUMBER_LENGTH;
     }
 
     // 기존 연결·응답 대기 제한을 적용하고 요청의 첫 값으로 명령 이름을 씀
