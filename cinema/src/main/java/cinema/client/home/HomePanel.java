@@ -41,7 +41,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieSummary;
 
@@ -375,9 +375,9 @@ public class HomePanel extends JPanel {
 
         JButton bookBtn = createCardButton(
                 "예매",
-                UI.COLOR_PRIMARY,
+                UI.COLOR_RED_BTN,
                 Color.WHITE,
-                UI.COLOR_PRIMARY
+                UI.COLOR_RED_BTN
         );
 
         bookBtn.addActionListener(e -> triggerBookMovie(movie));
@@ -466,7 +466,7 @@ public class HomePanel extends JPanel {
         posterBox.setMaximumSize(new Dimension(160, 225));
         posterBox.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JButton bookBtn = createStyledButton("예매", UI.COLOR_PRIMARY, Color.WHITE);
+        JButton bookBtn = createStyledButton("예매", UI.COLOR_RED_BTN, Color.WHITE);
         bookBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
         bookBtn.addActionListener(e -> {
             dialog.dispose();

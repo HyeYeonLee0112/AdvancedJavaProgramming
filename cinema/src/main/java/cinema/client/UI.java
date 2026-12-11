@@ -1,4 +1,4 @@
-package cinema.client.auth;
+package cinema.client;
 
 import java.awt.Color;
 import java.awt.Component;
@@ -20,17 +20,23 @@ import javax.swing.border.LineBorder;
 
 
 public class UI {
-	public static final Color COLOR_BG = new Color(244, 246, 249);
+	public static final Color COLOR_BG = new Color(244, 246, 249); // 모든 창 배경 색
 	public static final Color COLOR_PRIMARY = new Color(220, 53, 69);
+	public static final Color COLOR_BORDER = new Color(224, 227, 234);
+	public static final Color COLOR_NAV_BG = new Color(24, 33, 49); // 검은색, nav 배경색, 추천 상영작 좌측 색
+	
 	public static final Color COLOR_RED_BTN = new Color(184, 37, 62); // 빨간색, 버튼 색
 	public static final Color COLOR_DARK_BTN = new Color(44, 55, 75); // nav 버튼 색
-	public static final Color COLOR_NAV_BG = new Color(24, 33, 49); // 검은색, nav 배경색, 추천 상영작 좌측 색
+	public static final Color COLOR_SELECTED_BTN = new Color(255, 235, 239); // 버튼 선택 색
+	public static final Color COLOR_DISABLED_BTN = new Color(233, 236, 242); // 비활성화된 버튼 색
+	
 	public static final Color COLOR_TEXT_MAIN = new Color(33, 37, 41);
 	public static final Color COLOR_TEXT_SUB = new Color(132, 140, 155); // 글씨 색
-	public static final Color COLOR_SELECTED_BTN = new Color(255, 235, 239); // 버튼 선택 색
-	public static final Color COLOR_DISABLED_BTN = new Color(233, 236, 242); // 선택 안되는 버튼 색
-	public static final Color COLOR_SELECTED_SEAT = new Color(0, 0, 0); // 좌석 선택 색, 추천 상영작 글씨 색 255, 152, 171
-	public static final Color COLOR_BORDER = new Color(224, 227, 234);
+	
+	public static final Color COLOR_SELECTED_SEAT = new Color(255, 152, 171); // 좌석 선택 색, "추천 상영작" 글씨 색
+	public static final Color COLOR_OCCUPIED_SEAT = new Color(63, 76, 99); // 예매된 좌석 색
+	public static final Color COLOR_OCCUPIED_SEAT_FG = new Color(115, 125, 142); // 예매된 좌석 번호 색
+	public static final Color COLOR_SCREEN_BAR_BG = new Color(60, 78, 105); // 예매 창 스크린 색
     
     public static final String FONT = "Malgun Gothic";
     public static final Font FONT_TITLE = new Font(FONT, Font.BOLD, 20);
@@ -39,7 +45,7 @@ public class UI {
     public static final Font FONT_BODY = new Font(FONT, Font.PLAIN, 12);
     
     // 버튼 추가
-    static void addButton(JPanel panel, JButton button) {
+    static public void addButton(JPanel panel, JButton button) {
     	button.setFont(new Font(FONT, Font.PLAIN, 12));
     	button.setPreferredSize(new Dimension(120, 40));
     	button.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -69,7 +75,7 @@ public class UI {
     }
     
     // 패널 추가
-    static JPanel addPanel(JPanel panel, int height) {
+    static public JPanel addPanel(JPanel panel, int height) {
     	panel.setBorder(BorderFactory.createCompoundBorder(
     		BorderFactory.createLineBorder(COLOR_BORDER, 1),
     		BorderFactory.createEmptyBorder(20, 20, 20, 20)
@@ -92,7 +98,7 @@ public class UI {
     }
     
     // 입력칸 추가
-    static void addField(JPanel form, String title, JTextField field) {
+    static public void addField(JPanel form, String title, JTextField field) {
     	JLabel label = new JLabel(title);
         label.setFont(new Font(FONT, Font.BOLD, 12));
         label.setLabelFor(field);
@@ -164,7 +170,7 @@ public class UI {
         g2.drawImage(image, x, y, imageWidth, imageHeight, null);
     }
     
-    private static JComboBox<String> createStyledComboBox(String[] items, int width) {
+    public static JComboBox<String> createStyledComboBox(String[] items, int width) {
         JComboBox<String> combo = new JComboBox<>(items);
         combo.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
         combo.setForeground(COLOR_TEXT_MAIN);
@@ -174,7 +180,7 @@ public class UI {
         return combo;
     }
     
-    private static JButton createOutlineButton(String text, int width) {
+    public static JButton createOutlineButton(String text, int width) {
         JButton btn = new JButton(text);
         btn.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         btn.setForeground(COLOR_TEXT_MAIN);

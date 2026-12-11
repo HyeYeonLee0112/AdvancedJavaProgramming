@@ -22,7 +22,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieSummary;
 

@@ -1,9 +1,16 @@
 package cinema.client.booking;
 
-import cinema.client.auth.UI;
+import cinema.client.UI;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
+import cinema.client.transport.BookingClient;
+import cinema.dto.booking.AudienceCounts;
+import cinema.dto.booking.PriceQuote;
+import cinema.dto.booking.QuoteErrorCode;
+import cinema.dto.booking.QuoteRequest;
+import cinema.dto.booking.QuoteResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.ShowtimeSummary;
+import java.util.concurrent.ExecutionException;
 
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
@@ -25,10 +32,15 @@ public class BookingConfirmPanel extends JPanel {
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm");
 
+    private final BookingClient bookingClient;
     private final Runnable onEditSeats;
     private final Consumer<SeatSelectionResult> onProceedPayment;
 
     private SeatSelectionResult currentResult;
+    private PriceQuote currentQuote;
+    private long quoteRequestSeq = 0L;
+    private boolean isQuoteLoading = false;
+    private boolean isHoldingSeats = false;
 
     // 영화 정보 영역
     private final JLabel posterLabel = new JLabel();
@@ -47,11 +59,14 @@ public class BookingConfirmPanel extends JPanel {
     private final JLabel discountValueLabel = new JLabel("0원");
 
     private final JLabel finalPriceValueLabel = new JLabel("0원");
+    private JButton proceedButton;
 
     public BookingConfirmPanel(
+            BookingClient bookingClient,
             Runnable onEditSeats,
             Consumer<SeatSelectionResult> onProceedPayment
     ) {
+        this.bookingClient = bookingClient;
         this.onEditSeats = onEditSeats;
         this.onProceedPayment = onProceedPayment;
 
@@ -83,7 +98,7 @@ public class BookingConfirmPanel extends JPanel {
             posterLabel.setIcon(null);
         }
 
-        // 2. 관람일 & 상영 시간(종료 시간 및 익일 표기 포함)
+        // 2. 관람일 & 상영 시간
         if (showtime != null) {
             LocalDateTime start = showtime.startsAt();
             int runtime = (movie != null && movie.runtimeMinutes() > 0) ? movie.runtimeMinutes() : 120;
@@ -91,7 +106,9 @@ public class BookingConfirmPanel extends JPanel {
 
             dateValueLabel.setText(start.toLocalDate().format(DATE_FORMAT));
 
-            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate()) ? "익일 " : "";
+            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate())
+                    ? end.toLocalDate().format(DATE_FORMAT) + " "
+                    : "";
             String timeText = start.format(TIME_FORMAT) + " ~ " + endPrefix + end.format(TIME_FORMAT)
                     + "  /  " + showtime.auditoriumName();
             timeHallValueLabel.setText(timeText);
@@ -108,29 +125,125 @@ public class BookingConfirmPanel extends JPanel {
         // 4. 좌석
         seatsValueLabel.setText(String.join(", ", result.selectedSeats()));
 
-        // 5. 관람 금액 / 할인 / 최종 금액
-        int rawPrice = result.totalPrice() + result.discountAmount();
-        rawPriceValueLabel.setText(String.format("%,d원", rawPrice));
-
-        if (result.discountAmount() > 0) {
-            discountRowPanel.setVisible(true);
-            String desc = result.discountDescription();
-            if (desc != null && !desc.isBlank()) {
-                // "심야 할인 2,400원 적용" -> 라벨 제목 정리
-                String cleanTitle = desc.replaceAll("\\s*[0-9,]+원\\s*적용", "").trim();
-                discountTitleLabel.setText(cleanTitle.isEmpty() ? "할인 적용" : cleanTitle);
-            } else {
-                discountTitleLabel.setText("할인 적용");
-            }
-            discountValueLabel.setText(String.format("-%,d원", result.discountAmount()));
-        } else {
-            discountRowPanel.setVisible(false);
-        }
-
-        finalPriceValueLabel.setText(String.format("%,d원", result.totalPrice()));
+        // 5. 서버 요금 견적 조회 전 초기화 및 버튼 비활성화
+        this.currentQuote = null;
+        rawPriceValueLabel.setText("조회 중...");
+        discountRowPanel.setVisible(false);
+        finalPriceValueLabel.setText("조회 중...");
+        isQuoteLoading = true;
+        updateProceedButtonState();
 
         revalidate();
         repaint();
+
+        if (showtime != null) {
+            fetchQuoteAsync(result);
+        }
+    }
+
+    private void fetchQuoteAsync(SeatSelectionResult targetResult) {
+        final long requestId = ++quoteRequestSeq;
+        AudienceCounts audience = new AudienceCounts(
+                targetResult.adultCount(),
+                targetResult.youthCount(),
+                targetResult.seniorCount(),
+                targetResult.preferentialCount()
+        );
+        QuoteRequest request = new QuoteRequest(targetResult.showtime().showtimeId(), audience);
+
+        new SwingWorker<QuoteResult, Void>() {
+            @Override
+            protected QuoteResult doInBackground() {
+                return bookingClient.getQuote(request);
+            }
+
+            @Override
+            protected void done() {
+                // 응답 도착 시 이미 다른 선택으로 바뀌었으면 이전 응답을 버림
+                if (requestId != quoteRequestSeq) {
+                    return;
+                }
+                isQuoteLoading = false;
+
+                QuoteResult quoteResult;
+                try {
+                    quoteResult = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    quoteResult = QuoteResult.failure(QuoteErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    quoteResult = QuoteResult.failure(QuoteErrorCode.SERVER_ERROR);
+                }
+
+                if (!quoteResult.success()) {
+                    currentQuote = null;
+                    rawPriceValueLabel.setText("-");
+                    discountRowPanel.setVisible(false);
+                    finalPriceValueLabel.setText("-");
+                    updateProceedButtonState();
+                    JOptionPane.showMessageDialog(
+                            BookingConfirmPanel.this,
+                            toQuoteErrorMessage(quoteResult.errorCode()),
+                            "요금 조회 실패",
+                            JOptionPane.WARNING_MESSAGE
+                    );
+                    return;
+                }
+
+                PriceQuote quote = quoteResult.quote();
+                currentQuote = quote;
+
+                rawPriceValueLabel.setText(String.format("%,d원", quote.baseAmount()));
+
+                if (quote.discountAmount() > 0) {
+                    discountRowPanel.setVisible(true);
+                    String rateText = quote.discountRate() > 0 ? " (" + quote.discountRate() + "%)" : "";
+                    discountTitleLabel.setText("할인 적용" + rateText);
+                    discountValueLabel.setText(String.format("-%,d원", quote.discountAmount()));
+                } else {
+                    discountRowPanel.setVisible(false);
+                }
+
+                finalPriceValueLabel.setText(String.format("%,d원", quote.totalAmount()));
+                updateProceedButtonState();
+                revalidate();
+                repaint();
+            }
+        }.execute();
+    }
+
+    private String toQuoteErrorMessage(QuoteErrorCode code) {
+        if (code == null) {
+            return "예매 금액을 조회하지 못했습니다.";
+        }
+        return switch (code) {
+            case SHOWTIME_CLOSED -> "이미 상영이 시작되어 예매할 수 없는 회차입니다.";
+            case SHOWTIME_NOT_FOUND -> "선택한 상영 회차 정보를 찾을 수 없습니다.";
+            case INVALID_INPUT -> "회차 또는 관람 인원 정보가 올바르지 않습니다.";
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.";
+            case REQUEST_TIMEOUT -> "서버 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.";
+            case SERVER_ERROR -> "서버 오류로 예매 금액을 계산하지 못했습니다.";
+        };
+    }
+
+    public void setHoldingSeats(boolean holding) {
+        this.isHoldingSeats = holding;
+        updateProceedButtonState();
+    }
+
+    private void updateProceedButtonState() {
+        if (proceedButton == null) {
+            return;
+        }
+        boolean enabled = !isQuoteLoading && !isHoldingSeats && currentQuote != null && currentResult != null;
+        proceedButton.setEnabled(enabled);
+        if (enabled) {
+            proceedButton.setBackground(UI.COLOR_RED_BTN);
+            proceedButton.setForeground(Color.WHITE);
+        } else {
+            proceedButton.setBackground(UI.COLOR_DISABLED_BTN);
+            proceedButton.setForeground(UI.COLOR_TEXT_SUB);
+        }
     }
 
     // =====================================================
@@ -184,7 +297,7 @@ public class BookingConfirmPanel extends JPanel {
         JPanel stepPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         stepPanel.setOpaque(false);
 
-        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "모의 결제"};
+        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "결제"};
 
         for (int i = 0; i < steps.length; i++) {
             JLabel stepLabel = new JLabel(steps[i]);
@@ -289,7 +402,7 @@ public class BookingConfirmPanel extends JPanel {
         card.add(finalPriceBox);
         card.add(Box.createVerticalStrut(22));
 
-        // 4. 하단 좌측 정렬 버튼 영역 ('좌석 수정', '모의 결제로 이동')
+        // 4. 하단 좌측 정렬 버튼 영역 ('좌석 수정', '결제로 이동')
         JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         buttonRow.setOpaque(false);
         buttonRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -309,17 +422,37 @@ public class BookingConfirmPanel extends JPanel {
             }
         });
 
-        JButton proceedButton = new JButton("결제하기");
+        proceedButton = new JButton("결제하기");
         proceedButton.setFont(new Font(UI.FONT, Font.BOLD, 13));
-        proceedButton.setBackground(UI.COLOR_RED_BTN);
-        proceedButton.setForeground(Color.WHITE);
+        proceedButton.setBackground(UI.COLOR_DISABLED_BTN);
+        proceedButton.setForeground(UI.COLOR_TEXT_SUB);
         proceedButton.setFocusPainted(false);
         proceedButton.setBorderPainted(false);
         proceedButton.setPreferredSize(new Dimension(142, 40));
+        proceedButton.setEnabled(false);
         proceedButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         proceedButton.addActionListener(e -> {
-            if (onProceedPayment != null && currentResult != null) {
-                onProceedPayment.accept(currentResult);
+            if (onProceedPayment != null && currentResult != null && currentQuote != null) {
+                String discountDesc = currentQuote.discountAmount() > 0
+                        ? (currentQuote.discountRate() > 0 ? "할인 " + currentQuote.discountRate() + "% 적용" : "대상 할인 적용")
+                        : "";
+                SeatSelectionResult quotedSelection = new SeatSelectionResult(
+                        currentResult.movie(),
+                        currentResult.showtime(),
+                        currentResult.adultCount(),
+                        currentResult.youthCount(),
+                        currentResult.seniorCount(),
+                        currentResult.preferentialCount(),
+                        currentResult.selectedSeats(),
+                        currentResult.seatIds(),
+                        currentQuote.totalAmount(),
+                        currentQuote.discountAmount(),
+                        discountDesc,
+                        currentResult.holdId(),
+                        currentResult.holdExpiresAt(),
+                        currentResult.attemptId()
+                );
+                onProceedPayment.accept(quotedSelection);
             }
         });
 
