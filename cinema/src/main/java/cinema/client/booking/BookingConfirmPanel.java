@@ -98,7 +98,7 @@ public class BookingConfirmPanel extends JPanel {
             posterLabel.setIcon(null);
         }
 
-        // 2. 관람일 & 상영 시간(종료 시간 및 익일 표기 포함)
+        // 2. 관람일 & 상영 시간
         if (showtime != null) {
             LocalDateTime start = showtime.startsAt();
             int runtime = (movie != null && movie.runtimeMinutes() > 0) ? movie.runtimeMinutes() : 120;
@@ -106,7 +106,9 @@ public class BookingConfirmPanel extends JPanel {
 
             dateValueLabel.setText(start.toLocalDate().format(DATE_FORMAT));
 
-            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate()) ? "익일 " : "";
+            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate())
+                    ? end.toLocalDate().format(DATE_FORMAT) + " "
+                    : "";
             String timeText = start.format(TIME_FORMAT) + " ~ " + endPrefix + end.format(TIME_FORMAT)
                     + "  /  " + showtime.auditoriumName();
             timeHallValueLabel.setText(timeText);

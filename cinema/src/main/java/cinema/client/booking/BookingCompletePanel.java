@@ -98,7 +98,9 @@ public class BookingCompletePanel extends JPanel {
             LocalDateTime end = start.plusMinutes(runtime);
 
             dateValueLabel.setText(start.toLocalDate().format(DATE_FORMAT));
-            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate()) ? "익일 " : "";
+            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate())
+                    ? end.toLocalDate().format(DATE_FORMAT) + " "
+                    : "";
             timeHallValueLabel.setText(
                     start.format(TIME_FORMAT) + " ~ " + endPrefix + end.format(TIME_FORMAT)
                             + "  /  " + summary.auditoriumName()
@@ -163,7 +165,9 @@ public class BookingCompletePanel extends JPanel {
 
             dateValueLabel.setText(start.toLocalDate().format(DATE_FORMAT));
 
-            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate()) ? "익일 " : "";
+            String endPrefix = end.toLocalDate().isAfter(start.toLocalDate())
+                    ? end.toLocalDate().format(DATE_FORMAT) + " "
+                    : "";
             String timeText = start.format(TIME_FORMAT) + " ~ " + endPrefix + end.format(TIME_FORMAT)
                     + "  /  " + showtime.auditoriumName();
             timeHallValueLabel.setText(timeText);
