@@ -1,8 +1,13 @@
 package cinema.server;
 
 import cinema.dto.auth.AuthErrorCode;
+import cinema.protocol.BookingProtocol;
 import cinema.protocol.MovieProtocol;
 import cinema.server.auth.AuthRequestHandler;
+import cinema.server.auth.AuthService;
+import cinema.server.booking.BookingRequestHandler;
+import cinema.server.booking.QuoteRequestHandler;
+import cinema.server.booking.SeatHoldRequestHandler;
 import cinema.server.movie.MovieRequestHandler;
 
 import java.io.DataInputStream;
@@ -35,9 +40,13 @@ public final class ServerMain {
     public static void main(String[] args) throws IOException {
         InetAddress loopback = InetAddress.getByName(LOCAL_ADDRESS);
 
-        // 모든 작업 스레드가 같은 핸들러를 사용하므로 인증 세션을 공유함.
-        AuthRequestHandler authHandler = new AuthRequestHandler();
+        // 로그인·좌석 확보·예매가 같은 인증 세션을 조회하도록 서비스를 공유함.
+        AuthService authService = new AuthService();
+        AuthRequestHandler authHandler = new AuthRequestHandler(authService);
         MovieRequestHandler movieHandler = new MovieRequestHandler();
+        QuoteRequestHandler quoteHandler = new QuoteRequestHandler();
+        SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(authService);
+        BookingRequestHandler bookingHandler = new BookingRequestHandler(authService);
 
         try (ServerSocket listener = new ServerSocket(PORT, CONNECTION_BACKLOG, loopback);
              ThreadPoolExecutor workers = new ThreadPoolExecutor(
@@ -52,7 +61,8 @@ public final class ServerMain {
 
                 try {
                     // 스레드 풀에 처리를 맡기고 main은 다음 연결을 받는 데 집중함.
-                    workers.execute(() -> handle(clientSocket, authHandler, movieHandler));
+                    workers.execute(() -> handle(
+                            clientSocket, authHandler, movieHandler, quoteHandler, holdHandler, bookingHandler));
                 } catch (RejectedExecutionException busy) {
                     // 작업 스레드와 대기열이 모두 차서 처리를 맡기지 못하면 이번 소켓을 닫음.
                     clientSocket.close();
@@ -62,7 +72,9 @@ public final class ServerMain {
     }
 
     // 연결 하나에서 명령 하나를 읽고 응답한 뒤, try 블록이 끝날 때 소켓을 닫음.
-    private static void handle(Socket clientSocket, AuthRequestHandler authHandler, MovieRequestHandler movieHandler) {
+    private static void handle(Socket clientSocket, AuthRequestHandler authHandler,
+                               MovieRequestHandler movieHandler, QuoteRequestHandler quoteHandler,
+                               SeatHoldRequestHandler holdHandler, BookingRequestHandler bookingHandler) {
         try (clientSocket) {
             // 소켓에서 읽을 데이터가 오지 않을 때 최대 5초 동안 기다리도록 설정함.
             clientSocket.setSoTimeout(READ_TIMEOUT_MILLIS);
@@ -78,6 +90,11 @@ public final class ServerMain {
                 case MovieProtocol.GET_MOVIE -> movieHandler.getMovie(input, output);
                 case MovieProtocol.LIST_SHOWTIMES -> movieHandler.listShowtimes(input, output);
                 case MovieProtocol.GET_SEAT_MAP -> movieHandler.getSeatMap(input, output);
+                case BookingProtocol.GET_QUOTE -> quoteHandler.getQuote(input, output);
+                case BookingProtocol.HOLD_SEATS -> holdHandler.holdSeats(input, output);
+                case BookingProtocol.RELEASE_SEAT_HOLD -> holdHandler.releaseSeatHold(input, output);
+                case BookingProtocol.CREATE_BOOKING -> bookingHandler.createBooking(input, output);
+                case BookingProtocol.FIND_BOOKING_ATTEMPT -> bookingHandler.findBookingAttempt(input, output);
                 default -> {
                     output.writeBoolean(false);
                     output.writeUTF(AuthErrorCode.INVALID_INPUT.name());
