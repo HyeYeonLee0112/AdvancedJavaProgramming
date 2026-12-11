@@ -152,22 +152,25 @@ final class BookingDao {
 
     // 회원과 예매번호가 모두 일치할 때만 예매 당시 금액과 좌석을 반환함
     BookingDetailResult getMyBooking(long memberId, String bookingNumber) throws SQLException {
-        boolean invalidBookingNumber = bookingNumber == null || bookingNumber.isBlank()
-                || bookingNumber.length() > MAX_BOOKING_NUMBER_LENGTH;
+        boolean invalidBookingNumber = isInvalidBookingNumber(bookingNumber);
         if (invalidBookingNumber) {
             return BookingDetailResult.failure(BookingErrorCode.INVALID_INPUT);
         }
 
         try (Connection connection = DbConnection.open()) {
-            // 상영을 마쳤거나 취소한 예매도 내역에서 확인할 수 있게 저장 기록을 조회함
-            String sql = STORED_BOOKING_SELECT + "  AND b.booking_no = ?";
-            SavedBooking saved = findStoredBooking(connection, memberId, bookingNumber, sql);
+            SavedBooking saved = findBookingByNumber(connection, memberId, bookingNumber);
             boolean notFound = saved == null;
             if (notFound) {
                 return BookingDetailResult.failure(BookingErrorCode.BOOKING_NOT_FOUND);
             }
             return BookingDetailResult.success(saved.detail());
         }
+    }
+
+    // 상세 조회와 취소에 사용하는 예매번호가 저장 형식에 맞는 기본 길이를 갖는지 검사함
+    private static boolean isInvalidBookingNumber(String bookingNumber) {
+        return bookingNumber == null || bookingNumber.isBlank()
+                || bookingNumber.length() > MAX_BOOKING_NUMBER_LENGTH;
     }
 
     // 정렬된 조회 행에서 같은 예매의 좌석을 모아 한 건의 요약으로 반환함
@@ -303,6 +306,14 @@ final class BookingDao {
         // 결제 복구 요청은 예매번호 대신 처음 결제할 때 보낸 요청 번호로 조회함
         String sql = STORED_BOOKING_SELECT + "  AND b.request_key = ?";
         return findStoredBooking(connection, memberId, requestId.toString(), sql);
+    }
+
+    // 상영을 마쳤거나 취소한 본인 예매도 예매번호로 확인할 수 있게 함
+    private static SavedBooking findBookingByNumber(Connection connection, long memberId, String bookingNumber)
+            throws SQLException {
+        // 예매 내역과 취소 확인은 화면에서 쓰는 예매번호로 조회함
+        String sql = STORED_BOOKING_SELECT + "  AND b.booking_no = ?";
+        return findStoredBooking(connection, memberId, bookingNumber, sql);
     }
 
     // 회원과 조회에 쓸 번호를 묶어 예매 당시 금액과 좌석을 복원함
