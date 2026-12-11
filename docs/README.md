@@ -1,11 +1,12 @@
 # 영화 예매 개발 문서
 
-개발 기준은 [현재 PRD v1.2](prd/PRD-v1.2.md)에서 확인합니다.
+개발 기준은 [현재 PRD v1.3](prd/PRD-v1.3.md)에서 확인합니다.
 
 ## PRD 버전 이력
 
 | 버전 | 변경 일자 | 변경 내용 |
 | --- | --- | --- |
+| [v1.3](prd/PRD-v1.3.md) | 2026-12-12 | MVP 3 관리자 기능, 상영관별 48석, 최신 예매·전체 취소 규칙 반영 |
 | [v1.2](prd/PRD-v1.2.md) | 2026-12-02 | 담당자를 역할명으로 표기하고 작성자란의 개인 이름 제거 |
 | [v1.1](prd/PRD-v1.1.md) | 2026-12-02 | 영화 상세 동시 조회 병합, 결제 좌석 임시 확보와 만료 |
 | [v1.0](prd/PRD-v1.0.md) | 2026-12-02 | 노션에서 연결한 기존 PRD 보존 |
@@ -17,7 +18,7 @@
 | 문서 | 내용 |
 | --- | --- |
 | [프로젝트 구성](architecture.md) | Swing 화면, Java 소켓 서버, MySQL이 맡는 역할과 예매 처리 규칙 |
-| [데이터베이스 설계서](database/design.md) | 현재 MySQL 테이블의 ERD, 필드 명세와 제약 조건 |
+| [데이터베이스 설계서](database/design.md) | 현재 MySQL의 ERD·필드·제약 조건과 MVP 3 변경 설계 |
 | [개발 순서와 이슈](roadmap.md) | 프론트와 백엔드·서버의 MVP 1·2 작업, 화면과 서버의 연결 항목, 통합 확인 기준 |
 
-이 저장소는 영화 예매 프로젝트의 기획과 개발 준비 단계입니다. 화면 흐름은 별도 Swing 시안으로 확인했으며, 실제 소켓·MySQL 연동은 아래 개발 이슈에서 진행합니다. [열린 이슈](https://github.com/HyeYeonLee0112/AdvancedJavaProgramming/issues?q=is%3Aissue%20is%3Aopen)
+개발 진행 항목은 이슈에서 확인합니다. [열린 이슈](https://github.com/HyeYeonLee0112/AdvancedJavaProgramming/issues?q=is%3Aissue%20is%3Aopen)
