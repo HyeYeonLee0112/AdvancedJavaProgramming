@@ -308,7 +308,7 @@ public class SeatPanel extends JPanel {
         JPanel stepPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         stepPanel.setOpaque(false);
 
-        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "모의 결제"};
+        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "결제"};
 
         for (int i = 0; i < steps.length; i++) {
             JLabel stepLabel = new JLabel(steps[i]);

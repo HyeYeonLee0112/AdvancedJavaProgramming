@@ -104,7 +104,7 @@ public class PaymentPanel extends JPanel {
     private final Timer holdCountdownTimer;
 
     // 우측 하단 버튼
-    private final JButton primaryActionButton = new JButton("0원 모의 결제");
+    private final JButton primaryActionButton = new JButton("0원 결제");
     private final JButton secondaryActionButton = new JButton("예매 내용 수정");
 
     public PaymentPanel(
@@ -260,7 +260,7 @@ public class PaymentPanel extends JPanel {
         titleBox.setLayout(new BoxLayout(titleBox, BoxLayout.Y_AXIS));
         titleBox.setOpaque(false);
 
-        JLabel title = new JLabel("모의 결제");
+        JLabel title = new JLabel("결제");
         title.setFont(UI.FONT_TITLE);
         title.setForeground(UI.COLOR_TEXT_MAIN);
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -284,7 +284,7 @@ public class PaymentPanel extends JPanel {
         JPanel stepPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         stepPanel.setOpaque(false);
 
-        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "모의 결제"};
+        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "결제"};
 
         for (int i = 0; i < steps.length; i++) {
             JLabel stepLabel = new JLabel(steps[i]);
@@ -734,7 +734,7 @@ public class PaymentPanel extends JPanel {
                 holdTimerRow.setVisible(true);
 
                 setPaymentMethodsEnabled(true);
-                styleButtonPrimary(primaryActionButton, String.format("%,d원 모의 결제", currentTotalAmount), true);
+                styleButtonPrimary(primaryActionButton, String.format("%,d원 결제", currentTotalAmount), true);
                 secondaryActionButton.setVisible(true);
                 styleButtonSecondary(secondaryActionButton, "예매 내용 수정", true);
             }
@@ -787,7 +787,7 @@ public class PaymentPanel extends JPanel {
                 setPaymentMethodsEnabled(false);
                 styleButtonPrimary(primaryActionButton, "좌석 다시 선택", true);
                 secondaryActionButton.setVisible(true);
-                styleButtonSecondary(secondaryActionButton, "모의 결제", false);
+                styleButtonSecondary(secondaryActionButton, "결제", false);
             }
             case SEAT_CONFLICT -> {
                 holdCountdownTimer.stop();
@@ -918,7 +918,7 @@ public class PaymentPanel extends JPanel {
         String formattedFinal = String.format("%,d원", totalAmount);
         finalPriceValueLabel.setText(formattedFinal);
         if (actionMode == ActionMode.READY) {
-            primaryActionButton.setText(formattedFinal + " 모의 결제");
+            primaryActionButton.setText(formattedFinal + " 결제");
         }
     }
 
@@ -972,7 +972,7 @@ public class PaymentPanel extends JPanel {
     }
 
     // =====================================================
-    // 1. 모의 결제 및 예매 확정 (createBooking)
+    // 1. 결제 및 예매 확정 (createBooking)
     // =====================================================
 
     private void startCreateBooking() {

@@ -75,7 +75,7 @@ public class BookingCompletePanel extends JPanel {
         if (detail != null) {
             BookingDetail.BookingSummary summary = detail.summary();
             bookingNumberValueLabel.setText(summary.bookingNumber());
-            paymentMethodValueLabel.setText(formatPaymentMethod(detail.paymentMethod()) + "  /  모의 결제");
+            paymentMethodValueLabel.setText(formatPaymentMethod(detail.paymentMethod()) + "  /  결제");
 
             movieTitleLabel.setText(summary.movieTitle());
             if (detail.rating() != null && !detail.rating().isBlank()) {
@@ -135,7 +135,7 @@ public class BookingCompletePanel extends JPanel {
         }
 
         bookingNumberValueLabel.setText(paymentResult.bookingNumber());
-        paymentMethodValueLabel.setText(paymentResult.paymentMethod() + "  /  모의 결제");
+        paymentMethodValueLabel.setText(paymentResult.paymentMethod() + "  /  결제");
         if (selection == null) {
             return;
         }

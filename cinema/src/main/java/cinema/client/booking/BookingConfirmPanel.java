@@ -297,7 +297,7 @@ public class BookingConfirmPanel extends JPanel {
         JPanel stepPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         stepPanel.setOpaque(false);
 
-        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "모의 결제"};
+        String[] steps = {"회차 선택", "인원·좌석", "내용 확인", "결제"};
 
         for (int i = 0; i < steps.length; i++) {
             JLabel stepLabel = new JLabel(steps[i]);
@@ -402,7 +402,7 @@ public class BookingConfirmPanel extends JPanel {
         card.add(finalPriceBox);
         card.add(Box.createVerticalStrut(22));
 
-        // 4. 하단 좌측 정렬 버튼 영역 ('좌석 수정', '모의 결제로 이동')
+        // 4. 하단 좌측 정렬 버튼 영역 ('좌석 수정', '결제로 이동')
         JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         buttonRow.setOpaque(false);
         buttonRow.setAlignmentX(Component.LEFT_ALIGNMENT);
