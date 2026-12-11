@@ -1,9 +1,10 @@
 package cinema.dto.booking;
 
-// 예매 확정 또는 결과 응답에 실패한 이유를 구분함
+// 예매 확정·조회·취소에 실패한 이유를 구분함
 public enum BookingErrorCode {
     INVALID_INPUT,      // 회차·인원·좌석 또는 결제 입력이 올바르지 않음을 나타냄
     SESSION_EXPIRED,    // 유효한 로그인 세션을 찾을 수 없음을 나타냄
+    BOOKING_NOT_FOUND,  // 본인 명의로 조회하거나 취소할 예매가 없음을 나타냄
     SHOWTIME_NOT_FOUND, // 요청한 회차를 찾을 수 없거나 영화가 종영했음을 나타냄
     SHOWTIME_CLOSED,    // 해당 회차가 이미 시작했음을 나타냄
     HOLD_NOT_FOUND,     // 사용할 수 있는 본인의 좌석 확보를 찾을 수 없음을 나타냄
