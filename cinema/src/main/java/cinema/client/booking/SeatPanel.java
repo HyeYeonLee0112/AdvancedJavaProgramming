@@ -410,7 +410,7 @@ public class SeatPanel extends JPanel {
         maxNote.setForeground(UI.COLOR_TEXT_MAIN);
         maxNote.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel priceNote = new JLabel("시연 기본요금 1인 12,000원");
+        JLabel priceNote = new JLabel("기본요금 1인 12,000원");
         priceNote.setFont(new Font(UI.FONT, Font.PLAIN, 11));
         priceNote.setForeground(UI.COLOR_TEXT_SUB);
         priceNote.setAlignmentX(Component.LEFT_ALIGNMENT);

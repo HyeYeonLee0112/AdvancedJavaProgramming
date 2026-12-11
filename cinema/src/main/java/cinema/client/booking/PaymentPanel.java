@@ -403,18 +403,18 @@ public class PaymentPanel extends JPanel {
         title.setFont(UI.FONT_SUBTITLE);
         title.setForeground(UI.COLOR_TEXT_MAIN);
 
-        JLabel demoBadge = new JLabel("시연");
-        demoBadge.setFont(new Font(UI.FONT, Font.BOLD, 11));
-        demoBadge.setForeground(UI.COLOR_TEXT_SUB);
-        demoBadge.setOpaque(true);
-        demoBadge.setBackground(UI.COLOR_BG);
-        demoBadge.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(3, 8, 3, 8)
-        ));
+//        JLabel demoBadge = new JLabel("시연");
+//        demoBadge.setFont(new Font(UI.FONT, Font.BOLD, 11));
+//        demoBadge.setForeground(UI.COLOR_TEXT_SUB);
+//        demoBadge.setOpaque(true);
+//        demoBadge.setBackground(UI.COLOR_BG);
+//        demoBadge.setBorder(new CompoundBorder(
+//                new LineBorder(UI.COLOR_BORDER, 1, true),
+//                new EmptyBorder(3, 8, 3, 8)
+//        ));
 
         header.add(title, BorderLayout.WEST);
-        header.add(demoBadge, BorderLayout.EAST);
+//        header.add(demoBadge, BorderLayout.EAST);
 
         JPanel grid = new JPanel(new GridLayout(2, 2, 12, 12));
         grid.setOpaque(false);

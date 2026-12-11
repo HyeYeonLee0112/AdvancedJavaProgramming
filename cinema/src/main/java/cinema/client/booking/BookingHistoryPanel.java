@@ -397,7 +397,7 @@ public class BookingHistoryPanel extends JPanel {
         }
 
         selectedPaymentLabel.setText(
-                String.format("%,d원  /  %s 시연", pay.paidAmount(), pay.paymentMethod())
+                String.format("%,d원  /  %s", pay.paidAmount(), pay.paymentMethod())
         );
 
         detailButton.setEnabled(true);
