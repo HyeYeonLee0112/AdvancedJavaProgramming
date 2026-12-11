@@ -2,26 +2,49 @@ package cinema.server.booking;
 
 import cinema.dto.booking.AudienceCounts;
 import cinema.dto.booking.BookingAttemptResult;
+import cinema.dto.booking.BookingDetailResult;
 import cinema.dto.booking.BookingDetail;
 import cinema.dto.booking.BookingDetail.BookedSeat;
 import cinema.dto.booking.BookingDetail.BookingStatus;
 import cinema.dto.booking.BookingDetail.BookingSummary;
 import cinema.dto.booking.BookingErrorCode;
+import cinema.dto.booking.CancelBookingResult;
 import cinema.dto.booking.CreateBookingRequest;
 import cinema.dto.booking.CreateBookingResult;
+import cinema.dto.booking.MyBookingsResult;
 import cinema.dto.booking.PaymentMethod;
 import cinema.dto.booking.PriceQuote;
 import cinema.server.db.DbConnection;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.UUID;
 
-// 유효한 좌석 확보를 모의 승인해 예매로 확정하고 요청 번호로 저장된 예매를 조회함
+// 좌석 확보를 예매로 확정하고 본인 예매의 조회와 전체 취소를 처리함
 final class BookingDao {
+    private static final int MAX_BOOKING_NUMBER_LENGTH = 40;
+
+    // 결제 결과 복구와 예매 상세에서 당시 금액과 관람 정보를 같은 열에서 읽음
+    private static final String STORED_BOOKING_SELECT = """
+            SELECT b.booking_id, b.booking_no, b.screening_id, b.hold_id, b.general_count,
+                   b.youth_count, b.senior_count, b.preferential_count, b.payment_method, b.booked_at,
+                   b.status, b.unit_price, b.base_amount, b.discount_amount, b.total_amount, b.discount_rate,
+                   m.title, m.rating, m.runtime_minutes, a.name AS auditorium_name, s.starts_at
+            FROM bookings b
+            JOIN screenings s
+              ON s.screening_id = b.screening_id
+            JOIN movies m
+              ON m.id = s.movie_id
+            JOIN auditoriums a
+              ON a.auditorium_id = s.auditorium_id
+            WHERE b.member_id = ?
+            """;
+
     private final QuoteCalculator calculator = new QuoteCalculator();
     private final MockPaymentService payments;
 
@@ -40,8 +63,8 @@ final class BookingDao {
             String title, String rating, int runtimeMinutes, String auditoriumName, LocalDateTime now
     ) {}
 
-    // 재시도 입력과 비교할 최초 확보 번호와 저장된 예매 상세를 보관함
-    private record SavedBooking(long holdId, BookingDetail detail) {}
+    // 예매의 변경에 필요한 저장 번호와 최초 확보 번호, 예매 상세를 보관함
+    private record SavedBooking(long bookingId, long holdId, BookingDetail detail) {}
 
     // 세션에서 확인한 회원 번호로 예매를 처리하고 모든 변경을 함께 저장함
     CreateBookingResult createBooking(long memberId, CreateBookingRequest request) throws SQLException {
@@ -85,6 +108,235 @@ final class BookingDao {
             }
             return BookingAttemptResult.confirmed(saved.detail());
         }
+    }
+
+    // 좌석을 묶기 전에 목록과 상세에서 사용하는 예매의 공통 정보를 읽음
+    private record BookingHeader(
+            String bookingNumber, long showtimeId, String title, String auditoriumName,
+            LocalDateTime startsAt, AudienceCounts audience, LocalDateTime bookedAt, BookingStatus status
+    ) {
+        // 예매 당시 좌석을 붙여 응답에 사용할 관람 요약을 만듦
+        BookingSummary withSeats(List<BookedSeat> seats) {
+            return new BookingSummary(bookingNumber, showtimeId, title, auditoriumName, startsAt,
+                    audience, seats, bookedAt, status);
+        }
+    }
+
+    // 세션에서 확인한 회원의 예매를 좌석과 함께 최신순으로 조회함
+    MyBookingsResult listMyBookings(long memberId) throws SQLException {
+        // 같은 예매의 좌석 행을 연속으로 읽을 수 있도록 예매 순서와 좌석 순서를 지정함
+        String sql = """
+                SELECT b.booking_id, b.booking_no, b.screening_id, b.general_count, b.youth_count,
+                       b.senior_count, b.preferential_count, b.status, b.booked_at,
+                       m.title, a.name AS auditorium_name, s.starts_at, bs.seat_id, bs.seat_name
+                FROM bookings b
+                JOIN screenings s
+                  ON s.screening_id = b.screening_id
+                JOIN movies m
+                  ON m.id = s.movie_id
+                JOIN auditoriums a
+                  ON a.auditorium_id = s.auditorium_id
+                JOIN booking_seats bs
+                  ON bs.booking_id = b.booking_id
+                JOIN seats seat
+                  ON seat.seat_id = bs.seat_id
+                WHERE b.member_id = ?
+                ORDER BY b.booked_at DESC, b.booking_id DESC, seat.seat_row, seat.seat_number
+                """;
+        try (Connection connection = DbConnection.open();
+             var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, memberId);
+            try (var rows = statement.executeQuery()) {
+                return MyBookingsResult.success(readBookingHistory(rows));
+            }
+        }
+    }
+
+    // 회원과 예매번호가 모두 일치할 때만 예매 당시 금액과 좌석을 반환함
+    BookingDetailResult getMyBooking(long memberId, String bookingNumber) throws SQLException {
+        boolean invalidBookingNumber = isInvalidBookingNumber(bookingNumber);
+        if (invalidBookingNumber) {
+            return BookingDetailResult.failure(BookingErrorCode.INVALID_INPUT);
+        }
+
+        try (Connection connection = DbConnection.open()) {
+            SavedBooking saved = findBookingByNumber(connection, memberId, bookingNumber);
+            boolean notFound = saved == null;
+            if (notFound) {
+                return BookingDetailResult.failure(BookingErrorCode.BOOKING_NOT_FOUND);
+            }
+            return BookingDetailResult.success(saved.detail());
+        }
+    }
+
+    // 본인 예매의 상태 변경과 확정 좌석 해제를 한 트랜잭션으로 처리함
+    CancelBookingResult cancelBooking(long memberId, String bookingNumber) throws SQLException {
+        boolean invalidBookingNumber = isInvalidBookingNumber(bookingNumber);
+        if (invalidBookingNumber) {
+            return CancelBookingResult.failure(BookingErrorCode.INVALID_INPUT);
+        }
+
+        try (Connection connection = DbConnection.open()) {
+            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            connection.setAutoCommit(false);
+            try {
+                CancelBookingResult result = cancelWithinTransaction(connection, memberId, bookingNumber);
+                boolean cancelled = result.success();
+                if (cancelled) {
+                    connection.commit();
+                } else {
+                    connection.rollback();
+                }
+                return result;
+            } catch (SQLException | RuntimeException error) {
+                SeatHoldDao.rollbackAfterFailure(connection, error);
+                throw error;
+            }
+        }
+    }
+
+    // 예매의 소유권을 확인하고 회원·회차를 확보 및 확정과 같은 순서로 잠금
+    private static CancelBookingResult cancelWithinTransaction(Connection connection, long memberId, String bookingNumber)
+            throws SQLException {
+        boolean hasMember = SeatHoldDao.lockMember(connection, memberId);
+        if (!hasMember) {
+            return CancelBookingResult.failure(BookingErrorCode.SESSION_EXPIRED);
+        }
+
+        OptionalLong ownedShowtime = findOwnedShowtimeId(connection, memberId, bookingNumber);
+        boolean missingBooking = ownedShowtime.isEmpty();
+        if (missingBooking) {
+            return CancelBookingResult.failure(BookingErrorCode.BOOKING_NOT_FOUND);
+        }
+
+        long showtimeId = ownedShowtime.orElseThrow();
+        var screening = SeatHoldDao.lockScreening(connection, showtimeId);
+        boolean missingScreening = screening == null;
+        if (missingScreening) {
+            return CancelBookingResult.failure(BookingErrorCode.SHOWTIME_NOT_FOUND);
+        }
+
+        // 잠금이 끝난 뒤 최신 상태와 예매 당시 좌석을 확인함
+        SavedBooking saved = findBookingByNumber(connection, memberId, bookingNumber);
+        boolean bookingDisappeared = saved == null;
+        if (bookingDisappeared) {
+            return CancelBookingResult.failure(BookingErrorCode.BOOKING_NOT_FOUND);
+        }
+
+        BookingSummary summary = saved.detail().summary();
+        boolean alreadyCancelled = summary.status() == BookingStatus.CANCELLED;
+        if (alreadyCancelled) {
+            // 이전 취소 응답이 끊겨 재요청해도 기존 취소 내역을 반환함
+            return CancelBookingResult.success(saved.detail());
+        }
+
+        // 활성 예매 한 건과 그 예매에 기록된 모든 좌석이 같이 바뀌는지 확인함
+        int bookedSeatCount = summary.seats().size();
+        boolean missingBookedSeats = bookedSeatCount == 0;
+        if (missingBookedSeats) {
+            return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+        }
+
+        int updated = markBookingCancelled(connection, saved.bookingId(), memberId);
+        boolean changedOneBooking = updated == 1;
+        if (!changedOneBooking) {
+            return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+        }
+
+        int removed = deleteConfirmedClaims(connection, saved.bookingId(), showtimeId, saved.holdId());
+        boolean allSeatsReleased = removed == bookedSeatCount;
+        if (!allSeatsReleased) {
+            // 좌석 일부만 해제됐으면 호출자가 예매 상태와 좌석을 함께 되돌림
+            return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+        }
+
+        SavedBooking cancelled = findBookingByNumber(connection, memberId, bookingNumber);
+        boolean missingCancelledBooking = cancelled == null;
+        if (missingCancelledBooking) {
+            return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+        }
+        return CancelBookingResult.success(cancelled.detail());
+    }
+
+    // 상세 조회와 취소에 사용하는 예매번호가 저장 형식에 맞는 기본 길이를 갖는지 검사함
+    private static boolean isInvalidBookingNumber(String bookingNumber) {
+        return bookingNumber == null || bookingNumber.isBlank()
+                || bookingNumber.length() > MAX_BOOKING_NUMBER_LENGTH;
+    }
+
+    // 잠글 회차를 찾기 위해 본인 예매의 회차 번호만 먼저 읽음
+    private static OptionalLong findOwnedShowtimeId(Connection connection, long memberId, String bookingNumber)
+            throws SQLException {
+        // 다른 회원의 예매번호를 알아도 그 회차를 조회할 수 없게 함
+        String sql = """
+                SELECT screening_id
+                FROM bookings
+                WHERE member_id = ?
+                  AND booking_no = ?
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, memberId);
+            statement.setString(2, bookingNumber);
+            try (var rows = statement.executeQuery()) {
+                return rows.next() ? OptionalLong.of(rows.getLong("screening_id")) : OptionalLong.empty();
+            }
+        }
+    }
+
+    // 소유권과 활성 상태를 조건으로 본인 예매 한 건의 상태만 변경함
+    private static int markBookingCancelled(Connection connection, long bookingId, long memberId) throws SQLException {
+        // 티켓의 좌석과 결제 정보는 취소 후에도 조회할 수 있도록 그대로 보관함
+        String sql = """
+                UPDATE bookings
+                SET status = 'CANCELLED'
+                WHERE booking_id = ?
+                  AND member_id = ?
+                  AND status = 'ACTIVE'
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, bookingId);
+            statement.setLong(2, memberId);
+            return statement.executeUpdate();
+        }
+    }
+
+    // 해당 예매의 좌석 중 같은 회차와 확보 번호로 확정한 점유만 해제함
+    private static int deleteConfirmedClaims(Connection connection, long bookingId, long showtimeId, long holdId)
+            throws SQLException {
+        // 예매 당시 좌석 기록은 유지하고 현재 좌석 점유 행만 삭제함
+        String sql = """
+                DELETE c
+                FROM seat_claims c
+                JOIN booking_seats bs
+                  ON bs.seat_id = c.seat_id
+                WHERE bs.booking_id = ?
+                  AND c.screening_id = ?
+                  AND c.hold_id = ?
+                  AND c.claim_state = 'CONFIRMED'
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, bookingId);
+            statement.setLong(2, showtimeId);
+            statement.setLong(3, holdId);
+            return statement.executeUpdate();
+        }
+    }
+
+    // 정렬된 조회 행에서 같은 예매의 좌석을 모아 한 건의 요약으로 반환함
+    private static List<BookingSummary> readBookingHistory(ResultSet rows) throws SQLException {
+        List<BookingSummary> bookings = new ArrayList<>();
+        boolean hasRow = rows.next();
+        while (hasRow) {
+            long bookingId = rows.getLong("booking_id");
+            BookingHeader header = readBookingHeader(rows);
+            List<BookedSeat> seats = new ArrayList<>();
+            do {
+                seats.add(new BookedSeat(rows.getLong("seat_id"), rows.getString("seat_name")));
+                hasRow = rows.next();
+            } while (hasRow && rows.getLong("booking_id") == bookingId);
+            bookings.add(header.withSeats(seats));
+        }
+        return bookings;
     }
 
     // 회원·회차를 확보와 같은 순서로 잠그고 검증·승인·저장을 이어서 처리함
@@ -200,25 +452,25 @@ final class BookingDao {
     // 상영이 끝났어도 회원과 요청 번호가 맞으면 저장 당시의 결제 정보와 좌석을 조회함
     private static SavedBooking findSavedBooking(Connection connection, long memberId, UUID requestId)
             throws SQLException {
-        // 현재 요금을 다시 계산하지 않고 bookings에 기록한 금액으로 응답을 복원함
-        String sql = """
-                SELECT b.booking_id, b.booking_no, b.screening_id, b.hold_id, b.general_count,
-                       b.youth_count, b.senior_count, b.preferential_count, b.payment_method, b.booked_at,
-                       b.status, b.unit_price, b.base_amount, b.discount_amount, b.total_amount, b.discount_rate,
-                       m.title, m.rating, m.runtime_minutes, a.name AS auditorium_name, s.starts_at
-                FROM bookings b
-                JOIN screenings s
-                  ON s.screening_id = b.screening_id
-                JOIN movies m
-                  ON m.id = s.movie_id
-                JOIN auditoriums a
-                  ON a.auditorium_id = s.auditorium_id
-                WHERE b.member_id = ?
-                  AND b.request_key = ?
-                """;
+        // 결제 복구 요청은 예매번호 대신 처음 결제할 때 보낸 요청 번호로 조회함
+        String sql = STORED_BOOKING_SELECT + "  AND b.request_key = ?";
+        return findStoredBooking(connection, memberId, requestId.toString(), sql);
+    }
+
+    // 상영을 마쳤거나 취소한 본인 예매도 예매번호로 확인할 수 있게 함
+    private static SavedBooking findBookingByNumber(Connection connection, long memberId, String bookingNumber)
+            throws SQLException {
+        // 예매 내역과 취소 확인은 화면에서 쓰는 예매번호로 조회함
+        String sql = STORED_BOOKING_SELECT + "  AND b.booking_no = ?";
+        return findStoredBooking(connection, memberId, bookingNumber, sql);
+    }
+
+    // 회원과 조회에 쓸 번호를 묶어 예매 당시 금액과 좌석을 복원함
+    private static SavedBooking findStoredBooking(Connection connection, long memberId, String lookupKey, String sql)
+            throws SQLException {
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, memberId);
-            statement.setString(2, requestId.toString());
+            statement.setString(2, lookupKey);
             try (var rows = statement.executeQuery()) {
                 boolean found = rows.next();
                 if (!found) {
@@ -226,20 +478,25 @@ final class BookingDao {
                 }
 
                 List<BookedSeat> seats = findBookedSeats(connection, rows.getLong("booking_id"));
-                var audience = new AudienceCounts(rows.getInt("general_count"), rows.getInt("youth_count"),
-                        rows.getInt("senior_count"), rows.getInt("preferential_count"));
-                var summary = new BookingSummary(rows.getString("booking_no"), rows.getLong("screening_id"),
-                        rows.getString("title"), rows.getString("auditorium_name"),
-                        rows.getObject("starts_at", LocalDateTime.class), audience, seats,
-                        rows.getObject("booked_at", LocalDateTime.class), BookingStatus.valueOf(rows.getString("status")));
+                BookingSummary summary = readBookingHeader(rows).withSeats(seats);
                 var price = new PriceQuote(rows.getInt("unit_price"), rows.getInt("base_amount"),
                         rows.getInt("discount_amount"), rows.getInt("total_amount"), rows.getInt("discount_rate"));
                 PaymentMethod method = PaymentMethod.valueOf(rows.getString("payment_method"));
                 var detail = new BookingDetail(summary, rows.getString("rating"), rows.getInt("runtime_minutes"),
                         method, price);
-                return new SavedBooking(rows.getLong("hold_id"), detail);
+                return new SavedBooking(rows.getLong("booking_id"), rows.getLong("hold_id"), detail);
             }
         }
+    }
+
+    // 조회 결과에서 목록과 상세가 함께 사용하는 관람 정보와 예매 상태를 읽음
+    private static BookingHeader readBookingHeader(ResultSet rows) throws SQLException {
+        var audience = new AudienceCounts(rows.getInt("general_count"), rows.getInt("youth_count"),
+                rows.getInt("senior_count"), rows.getInt("preferential_count"));
+        return new BookingHeader(rows.getString("booking_no"), rows.getLong("screening_id"),
+                rows.getString("title"), rows.getString("auditorium_name"),
+                rows.getObject("starts_at", LocalDateTime.class), audience,
+                rows.getObject("booked_at", LocalDateTime.class), BookingStatus.valueOf(rows.getString("status")));
     }
 
     // 최초 응답과 같은 좌석 배치 순서로 예매 당시 좌석 이름을 읽음

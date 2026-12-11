@@ -10,6 +10,7 @@ import cinema.dto.auth.SignUpRequest;
 import cinema.dto.booking.AudienceCounts;
 import cinema.dto.booking.BookingAttemptResult;
 import cinema.dto.booking.BookingDetail;
+import cinema.dto.booking.BookingDetail.BookingStatus;
 import cinema.dto.booking.BookingErrorCode;
 import cinema.dto.booking.CreateBookingRequest;
 import cinema.dto.booking.PaymentMethod;
@@ -38,7 +39,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-// S7의 요청과 MySQL 저장 결과를 검사하고 실패하면 해당 단계를 출력함
+// S7 결제·좌석과 S09 예매 조회·취소를 실제 소켓과 MySQL에서 검사함
 // cinema_s7_test 스키마에 members.sql → movies.sql → showtimes.sql → seat_holds.sql → bookings.sql을 적용함
 // Eclipse 실행 설정에 CINEMA_DB_URL, CINEMA_DB_USER, CINEMA_DB_PASSWORD를 지정하고 5100 포트를 비워 둠
 // DB 계정에 테스트 스키마의 읽기·쓰기 및 TRIGGER 권한이 있어야 함
@@ -55,6 +56,9 @@ public final class BookingSocketCheck {
     private record Fixture(long movieId, long auditoriumId, long a1, long a2, long a3,
                            LoginResult first, LoginResult second) {}
 
+    // 취소 검증에서 좌석 점유를 대조할 결제 요청과 확정 당시 예매 정보를 보관함
+    private record HistoryBooking(CreateBookingRequest request, BookingDetail detail) {}
+
     // 테스트용 DB와 포트를 확인하고 임시 서버에서 검사를 실행함
     public static void main(String[] args) throws Exception {
         requireTestSchema();
@@ -62,7 +66,7 @@ public final class BookingSocketCheck {
         Process server = startServer();
         try {
             waitForServer(server);
-            Fixture fixture = createFixture();
+            Fixture fixture = createFixture("S7");
             checkPaymentMethods(fixture);
             checkConcurrentHolds(fixture);
             checkDeclineAndRetry(fixture);
@@ -71,6 +75,12 @@ public final class BookingSocketCheck {
             checkRollback(fixture);
             checkLostResponse(fixture);
             System.out.println("PASS S7 소켓·MySQL 통합 검증");
+
+            Fixture historyFixture = createFixture("S09");
+            checkHistoryReads(historyFixture);
+            checkCancelAndRetry(historyFixture);
+            checkCancellationRollback(historyFixture);
+            System.out.println("PASS S09 소켓·MySQL 통합 검증");
         } finally {
             server.destroy();
             boolean stopped = server.waitFor(5, TimeUnit.SECONDS);
@@ -265,6 +275,194 @@ public final class BookingSocketCheck {
         System.out.println("PASS 저장 직후 응답 유실, 재확정, 변경 요청 거절, 타 회원 조회 보호");
     }
 
+    // 새 클라이언트에서 예매를 다시 읽고 세션과 소유권에 맞는 응답을 확인함
+    private static void checkHistoryReads(Fixture fixture) throws SQLException {
+        String owner = fixture.first().sessionToken();
+        String other = fixture.second().sessionToken();
+        var empty = CLIENT.listMyBookings(owner);
+        check(empty.success() && empty.bookings().isEmpty(), "예매가 없는 회원에게 빈 목록 성공을 반환함");
+        check(CLIENT.listMyBookings(null).errorCode() == BookingErrorCode.SESSION_EXPIRED, "목록 조회는 로그인해야 함");
+
+        List<Long> seats = List.of(fixture.a2(), fixture.a1());
+        HistoryBooking older = bookForHistory(fixture.first(), addShowtime(fixture, "22:05:00"), seats);
+        HistoryBooking newer = bookForHistory(fixture.first(), addShowtime(fixture, "22:10:00"), seats);
+        HistoryBooking earliest = bookForHistory(fixture.first(), addShowtime(fixture, "22:12:00"), seats);
+        String olderNumber = older.detail().summary().bookingNumber();
+        String newerNumber = newer.detail().summary().bookingNumber();
+        String earliestNumber = earliest.detail().summary().bookingNumber();
+
+        // 두 예매의 저장 시각을 같게 만들어 예매 ID의 두 번째 정렬 기준을 확인함
+        String updateBookedAt = """
+                UPDATE bookings
+                SET booked_at = ?
+                WHERE member_id = ?
+                  AND booking_no = ?
+                """;
+        LocalDateTime bookedAt = older.detail().summary().bookedAt();
+        executeUpdate(updateBookedAt, bookedAt, fixture.first().memberId(), newerNumber);
+        // 나중에 저장한 예매의 시각을 앞당겨 ID보다 저장 시각이 우선인지 확인함
+        executeUpdate(updateBookedAt, bookedAt.minusMinutes(1), fixture.first().memberId(), earliestNumber);
+
+        // 다른 로그인 세션과 소켓 클라이언트가 저장된 내역을 조회하는지 확인함
+        String memberEmail = fixture.first().displayName() + "@example.test";
+        LoginResult refreshed = AUTH.login(new LoginRequest(memberEmail, TEST_PASSWORD));
+        check(refreshed.success(), "예매 확정 후 새 세션으로 다시 로그인함");
+        BookingClient reopenedClient = new SocketBookingClient();
+        var history = reopenedClient.listMyBookings(refreshed.sessionToken());
+        check(history.success() && history.bookings().size() == 3, "재접속 뒤 본인 예매 세 건을 읽음");
+        List<String> numbers = history.bookings().stream().map(BookingDetail.BookingSummary::bookingNumber).toList();
+        check(numbers.equals(List.of(newerNumber, olderNumber, earliestNumber)),
+                "저장 시각이 최신인 예매를 먼저 읽고 시각이 같으면 ID가 큰 순서로 반환함");
+
+        var detail = reopenedClient.getMyBooking(refreshed.sessionToken(), newerNumber);
+        check(detail.success() && detail.booking().summary().equals(history.bookings().getFirst()),
+                "상세와 목록 응답의 관람 정보가 같음");
+        check(detail.booking().summary().seats().equals(newer.detail().summary().seats()),
+                "한 예매에 기록된 두 좌석을 함께 반환함");
+        check(detail.booking().priceQuote().equals(newer.detail().priceQuote())
+                && detail.booking().paymentMethod() == newer.detail().paymentMethod(),
+                "확정 당시 심야 할인 금액과 결제수단을 복원함");
+
+        var foreignHistory = CLIENT.listMyBookings(other);
+        check(foreignHistory.success() && foreignHistory.bookings().isEmpty(), "다른 회원 목록에 본인 예매가 섞이지 않음");
+        check(CLIENT.getMyBooking(other, newerNumber).errorCode() == BookingErrorCode.BOOKING_NOT_FOUND,
+                "다른 회원의 예매 상세를 가림");
+        check(CLIENT.cancelBooking(other, newerNumber).errorCode() == BookingErrorCode.BOOKING_NOT_FOUND,
+                "다른 회원은 예매를 취소할 수 없음");
+        check(CLIENT.getMyBooking(null, newerNumber).errorCode() == BookingErrorCode.SESSION_EXPIRED
+                && CLIENT.cancelBooking(null, newerNumber).errorCode() == BookingErrorCode.SESSION_EXPIRED,
+                "상세 조회와 취소도 로그인해야 함");
+        check(savedBookingStatus(newerNumber) == BookingStatus.ACTIVE
+                && claimCount(newer.request().holdId(), "CONFIRMED") == 2,
+                "권한 없는 취소 뒤 상태와 좌석을 유지함");
+        System.out.println("PASS S09 빈 목록, 재접속, 최신순, 상세 복원, 소유권 확인");
+    }
+
+    // 취소 응답이 유실된 뒤 다시 조회하고 풀린 좌석으로 재예매함
+    private static void checkCancelAndRetry(Fixture fixture) throws Exception {
+        long showtime = addShowtime(fixture, "22:15:00");
+        List<Long> seats = List.of(fixture.a1(), fixture.a2());
+        HistoryBooking original = bookForHistory(fixture.first(), showtime, seats);
+        String number = original.detail().summary().bookingNumber();
+        String owner = fixture.first().sessionToken();
+
+        // DB에서 취소를 확인할 때까지 응답을 읽지 않은 소켓을 유지함
+        try (Socket socket = new Socket()) {
+            socket.connect(SERVER, 2_000);
+            var output = new DataOutputStream(socket.getOutputStream());
+            output.writeUTF(BookingProtocol.CANCEL_BOOKING);
+            BookingProtocol.writeBookingNumberRequest(output, owner, number);
+            output.flush();
+            waitForCancellation(number);
+        }
+
+        var detail = CLIENT.getMyBooking(owner, number);
+        check(detail.success() && detail.booking().summary().status() == BookingStatus.CANCELLED,
+                "응답 유실 뒤 상세에서 취소 상태를 확인함");
+        check(detail.booking().summary().seats().equals(original.detail().summary().seats())
+                && detail.booking().priceQuote().equals(original.detail().priceQuote())
+                && detail.booking().paymentMethod() == original.detail().paymentMethod(),
+                "취소한 예매도 기존 좌석명과 결제 정보를 반환함");
+        var history = CLIENT.listMyBookings(owner);
+        boolean listedAsCancelled = history.bookings().contains(detail.booking().summary());
+        check(history.success() && listedAsCancelled, "취소 내역이 목록에 남음");
+        check(claimCount(original.request().holdId(), "CONFIRMED") == 0, "취소한 예매의 확정 점유가 해제됨");
+
+        HistoryBooking replacement = bookForHistory(fixture.second(), showtime, seats);
+        var retry = CLIENT.cancelBooking(owner, number);
+        check(retry.success() && retry.booking().equals(detail.booking()), "재시도는 동일한 취소 상세를 반환함");
+        check(claimCount(replacement.request().holdId(), "CONFIRMED") == 2, "이전 취소 재시도가 새 예매 좌석을 건드리지 않음");
+
+        var recovery = CLIENT.findBookingAttempt(owner, original.request().requestId().toString());
+        check(recovery.status() == BookingAttemptResult.Status.CONFIRMED
+                && recovery.booking().equals(detail.booking()), "결제 요청 번호로 기존 취소 예매를 계속 찾을 수 있음");
+        check(bookingCount(original.request()) == 1, "취소 재시도로 예매가 늘지 않음");
+        System.out.println("PASS S09 취소 응답 유실, 취소 기록 보존, 좌석 재예매, 중복 취소");
+    }
+
+    // 좌석을 지우는 SQL이 실패하면 예매 상태 변경과 좌석 해제가 함께 되돌아가는지 확인함
+    private static void checkCancellationRollback(Fixture fixture) throws SQLException {
+        long showtime = addShowtime(fixture, "22:20:00");
+        HistoryBooking original = bookForHistory(fixture.first(), showtime, List.of(fixture.a1(), fixture.a2()));
+        long holdId = original.request().holdId();
+        String number = original.detail().summary().bookingNumber();
+        String owner = fixture.first().sessionToken();
+        String trigger = "s09_cancel_fail_" + holdId;
+
+        // 이번 검사에 해당하는 점유를 해제할 때만 SQL 오류를 발생시킴
+        String createTrigger = """
+                CREATE TRIGGER %s BEFORE DELETE ON seat_claims
+                FOR EACH ROW
+                BEGIN
+                    IF OLD.hold_id = %d AND OLD.seat_id = %d THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S09 test seat release failure';
+                    END IF;
+                END
+                """.formatted(trigger, holdId, fixture.a2());
+        executeUpdate(createTrigger);
+        try {
+            var failed = CLIENT.cancelBooking(owner, number);
+            check(failed.errorCode() == BookingErrorCode.SERVER_ERROR, "좌석 해제 SQL 오류를 소켓으로 반환함");
+            check(savedBookingStatus(number) == BookingStatus.ACTIVE
+                    && claimCount(holdId, "CONFIRMED") == 2, "오류 뒤 예매 상태와 확정 좌석 두 개를 유지함");
+        } finally {
+            executeUpdate("DROP TRIGGER " + trigger);
+        }
+
+        // 점유 한 행을 미리 지운 테스트 데이터에서 남은 한 자리만 해제되는 것을 방지함
+        String deleteClaim = """
+                DELETE FROM seat_claims
+                WHERE screening_id = ?
+                  AND hold_id = ?
+                  AND seat_id = ?
+                """;
+        executeUpdate(deleteClaim, showtime, holdId, fixture.a2());
+        try {
+            var incomplete = CLIENT.cancelBooking(owner, number);
+            check(incomplete.errorCode() == BookingErrorCode.SERVER_ERROR, "해제 개수가 맞지 않으면 실패를 반환함");
+            check(savedBookingStatus(number) == BookingStatus.ACTIVE
+                    && claimCount(holdId, "CONFIRMED") == 1, "부분 해제에서도 상태 변경과 남은 좌석 삭제를 되돌림");
+        } finally {
+            // 검사를 위해 지웠던 확정 점유 한 행을 원래대로 복원함
+            String restoreClaim = """
+                    INSERT INTO seat_claims (screening_id, auditorium_id, seat_id, hold_id, claim_state)
+                    VALUES (?, ?, ?, ?, 'CONFIRMED')
+                    """;
+            executeUpdate(restoreClaim, showtime, fixture.auditoriumId(), fixture.a2(), holdId);
+        }
+        System.out.println("PASS S09 좌석 해제 SQL 오류와 부분 해제 시 롤백");
+    }
+
+    // 현황에 확인할 예매를 실제 소켓으로 결제하고 확정 응답을 반환함
+    private static HistoryBooking bookForHistory(LoginResult user, long showtime, List<Long> seats) {
+        SeatHoldResult held = hold(user, showtime, seats);
+        // S09 검증용 회차는 22시 이후에 시작하므로 두 명의 10% 할인 금액을 사용함
+        CreateBookingRequest request = booking(user, showtime, held.holdId(), seats,
+                PaymentMethod.KAKAO_PAY, 21_600, UUID.randomUUID());
+        var result = CLIENT.createBooking(request);
+        check(result.success(), "S09 검증 예매 확정, 오류 " + result.errorCode());
+        return new HistoryBooking(request, result.booking());
+    }
+
+    // 취소 결과를 소켓 응답에 의존하지 않고 DB에서 확인함
+    private static BookingStatus savedBookingStatus(String number) throws SQLException {
+        String status = readValue("SELECT status FROM bookings WHERE booking_no = ?", String.class, number);
+        return BookingStatus.valueOf(status);
+    }
+
+    // 응답을 읽지 않은 소켓을 닫기 전에 DB에 취소 상태가 반영되기를 기다림
+    private static void waitForCancellation(String bookingNumber) throws SQLException, InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            boolean cancelled = savedBookingStatus(bookingNumber) == BookingStatus.CANCELLED;
+            if (cancelled) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("예매 취소 상태가 DB에 반영되지 않았습니다.");
+    }
+
     // 같은 요청 번호로 저장한 수단과 다섯 가지 금액 값을 직접 읽어 응답과 비교함
     private static void verifyStoredBooking(CreateBookingRequest request, BookingDetail detail) throws SQLException {
         // 확보 번호로 저장된 예매를 조회해 좌석 확정 응답이 DB와 일치하는지 확인함
@@ -339,12 +537,12 @@ public final class BookingSocketCheck {
     }
 
     // 스키마의 영화 한 편을 쓰고 이번 실행에만 쓸 상영관·좌석·두 회원을 만듦
-    private static Fixture createFixture() throws SQLException {
+    private static Fixture createFixture(String stage) throws SQLException {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         // 다른 데이터를 수정할 필요가 없도록 seed에서 상영 중인 영화 하나를 읽음
         long movieId = readValue("SELECT MIN(id) FROM movies WHERE is_showing = TRUE", Long.class);
         // 반복 실행해도 이전 테스트와 좌석 점유가 겹치지 않는 상영관을 만듦
-        long hall = insert("INSERT INTO auditoriums (name) VALUES (?)", "S7-" + suffix);
+        long hall = insert("INSERT INTO auditoriums (name) VALUES (?)", stage + "-" + suffix);
         // 동시 확보 검사에 사용할 A1, A2, A3 좌석을 만듦
         String seats = "INSERT INTO seats (auditorium_id, seat_row, seat_number) VALUES (?, 'A', ?)";
         long a1 = insert(seats, hall, 1);
