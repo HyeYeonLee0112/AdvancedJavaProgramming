@@ -154,30 +154,71 @@ public final class SocketBookingClient implements BookingClient {
         }
     }
 
-    // 목록 명령을 연결하기 전까지 빈 내역 대신 임시 실패를 반환함
+    // 로그인 세션으로 본인 예매 내역을 요청하고 목록 또는 오류를 읽음
     @Override
     public MyBookingsResult listMyBookings(String sessionToken) {
-        return MyBookingsResult.failure(BookingErrorCode.SERVER_ERROR);
+        try (Socket socket = new Socket()) {
+            DataOutputStream output = startRequest(socket, BookingProtocol.LIST_MY_BOOKINGS);
+            BookingProtocol.writeMyBookingsRequest(output, sessionToken);
+            output.flush();
+
+            DataInputStream input = new DataInputStream(socket.getInputStream());
+            return BookingProtocol.readMyBookingsResult(input);
+        } catch (SocketTimeoutException timeout) {
+            return MyBookingsResult.failure(BookingErrorCode.REQUEST_TIMEOUT);
+        } catch (IOException error) {
+            return MyBookingsResult.failure(BookingErrorCode.NETWORK_ERROR);
+        } catch (IllegalArgumentException | DateTimeParseException error) {
+            return MyBookingsResult.failure(BookingErrorCode.SERVER_ERROR);
+        }
     }
 
-    // 예매번호를 확인하고 상세 조회의 소켓 연결 전에는 임시 실패를 반환함
+    // 예매번호로 본인 예매 상세를 요청하고 상세 또는 오류를 읽음
     @Override
     public BookingDetailResult getMyBooking(String sessionToken, String bookingNumber) {
         boolean invalidBookingNumber = isInvalidBookingNumber(bookingNumber);
         if (invalidBookingNumber) {
             return BookingDetailResult.failure(BookingErrorCode.INVALID_INPUT);
         }
-        return BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
+
+        try (Socket socket = new Socket()) {
+            DataOutputStream output = startRequest(socket, BookingProtocol.GET_MY_BOOKING);
+            BookingProtocol.writeBookingNumberRequest(output, sessionToken, bookingNumber);
+            output.flush();
+
+            DataInputStream input = new DataInputStream(socket.getInputStream());
+            return BookingProtocol.readMyBookingResult(input);
+        } catch (SocketTimeoutException timeout) {
+            return BookingDetailResult.failure(BookingErrorCode.REQUEST_TIMEOUT);
+        } catch (IOException error) {
+            return BookingDetailResult.failure(BookingErrorCode.NETWORK_ERROR);
+        } catch (IllegalArgumentException | DateTimeParseException error) {
+            return BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
+        }
     }
 
-    // 예매번호를 확인하고 전체 취소의 소켓 연결 전에는 임시 실패를 반환함
+    // 본인 예매의 전체 취소를 요청하고 취소된 상세 또는 오류를 읽음
     @Override
     public CancelBookingResult cancelBooking(String sessionToken, String bookingNumber) {
         boolean invalidBookingNumber = isInvalidBookingNumber(bookingNumber);
         if (invalidBookingNumber) {
             return CancelBookingResult.failure(BookingErrorCode.INVALID_INPUT);
         }
-        return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+
+        try (Socket socket = new Socket()) {
+            DataOutputStream output = startRequest(socket, BookingProtocol.CANCEL_BOOKING);
+            BookingProtocol.writeBookingNumberRequest(output, sessionToken, bookingNumber);
+            output.flush();
+
+            DataInputStream input = new DataInputStream(socket.getInputStream());
+            return BookingProtocol.readCancelBookingResult(input);
+        } catch (SocketTimeoutException timeout) {
+            return CancelBookingResult.failure(BookingErrorCode.REQUEST_TIMEOUT);
+        } catch (IOException error) {
+            return CancelBookingResult.failure(BookingErrorCode.NETWORK_ERROR);
+        } catch (IllegalArgumentException | DateTimeParseException error) {
+            return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+        }
     }
 
     // 상세 조회와 취소에 필요한 예매번호가 비어 있거나 저장 길이를 넘는지 확인함

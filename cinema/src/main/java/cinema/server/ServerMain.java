@@ -95,6 +95,9 @@ public final class ServerMain {
                 case BookingProtocol.RELEASE_SEAT_HOLD -> holdHandler.releaseSeatHold(input, output);
                 case BookingProtocol.CREATE_BOOKING -> bookingHandler.createBooking(input, output);
                 case BookingProtocol.FIND_BOOKING_ATTEMPT -> bookingHandler.findBookingAttempt(input, output);
+                case BookingProtocol.LIST_MY_BOOKINGS -> bookingHandler.listMyBookings(input, output);
+                case BookingProtocol.GET_MY_BOOKING -> bookingHandler.getMyBooking(input, output);
+                case BookingProtocol.CANCEL_BOOKING -> bookingHandler.cancelBooking(input, output);
                 default -> {
                     output.writeBoolean(false);
                     output.writeUTF(AuthErrorCode.INVALID_INPUT.name());
