@@ -1,5 +1,10 @@
 package cinema.client;
 
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
+import javax.swing.SwingWorker;
+
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -18,24 +23,18 @@ import com.formdev.flatlaf.FlatLightLaf;
 
 import cinema.client.auth.AuthPanel;
 import cinema.client.auth.NavBarPanel;
-import cinema.client.booking.QuickBookingPanel;
-import cinema.client.booking.SeatPanel;
 import cinema.client.home.HomePanel;
 import cinema.client.movie.MoviePanel;
 import cinema.client.admin.AdminLoginPanel;
-import cinema.client.booking.SingleMovieBookingPanel;
+import cinema.client.booking.*;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
-import cinema.client.booking.BookingConfirmPanel;
-import cinema.client.booking.QuickBookingPanel;
-import cinema.client.booking.PaymentPanel;
-import cinema.client.booking.BookingCompletePanel;
-import cinema.client.booking.BookingHistoryPanel;
-import cinema.client.transport.AuthClient;
-import cinema.client.transport.BookingClient;
-import cinema.client.transport.MovieClient;
-import cinema.client.transport.SocketAuthClient;
-import cinema.client.transport.SocketBookingClient;
-import cinema.client.transport.SocketMovieClient;
+import cinema.client.transport.*;
+
+import cinema.dto.booking.AudienceCounts;
+import cinema.dto.booking.ReleaseSeatHoldRequest;
+import cinema.dto.booking.SeatHoldErrorCode;
+import cinema.dto.booking.SeatHoldRequest;
+import cinema.dto.booking.SeatHoldResult;
 import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
@@ -64,11 +63,29 @@ public class ClientMain extends JFrame {
         final boolean[] isLoggedIn = {false};
         final String[] sessionToken = {null};
         final String[] pendingPageAfterLogin = {null};
-        final Runnable[] pendingActionAfterLogin = {null};
 
         final SeatSelectionResult[] pendingPaymentSelection = {null};
         final PaymentPanel[] paymentPanelHolder = new PaymentPanel[1];
         final SeatPanel[] seatPanelHolder = new SeatPanel[1];
+        final BookingConfirmPanel[] confirmPanelHolder = new BookingConfirmPanel[1];
+        final Long[] activeHoldId = {null};
+
+        BookingClient bookingClient = new SocketBookingClient();
+
+        Runnable releaseActiveHold = () -> {
+            Long holdToRelease = activeHoldId[0];
+            String token = sessionToken[0];
+            activeHoldId[0] = null;
+            if (holdToRelease != null && token != null) {
+                new SwingWorker<Void, Void>() {
+                    @Override
+                    protected Void doInBackground() {
+                        bookingClient.releaseSeatHold(new ReleaseSeatHoldRequest(token, holdToRelease));
+                        return null;
+                    }
+                }.execute();
+            }
+        };
 
         navBarPanel = new NavBarPanel(
                 page -> {
@@ -81,14 +98,11 @@ public class ClientMain extends JFrame {
                     showPage(page);
                 },
                 () -> {
-                    if (seatPanelHolder[0] != null) {
-                        seatPanelHolder[0].releaseActiveHoldAndReload();
-                    }
+                    releaseActiveHold.run();
                     isLoggedIn[0] = false;
                     sessionToken[0] = null;
                     pendingPaymentSelection[0] = null;
                     pendingPageAfterLogin[0] = null;
-                    pendingActionAfterLogin[0] = null;
                     navBarPanel.setLoggedInUser(null);
                     JOptionPane.showMessageDialog(frame, "로그아웃됐어요.");
 
@@ -128,20 +142,99 @@ public class ClientMain extends JFrame {
             );
         }
 
+        Consumer<SeatSelectionResult> holdSeatsAndProceed = selection -> {
+            if (selection == null || selection.showtime() == null || sessionToken[0] == null) {
+                return;
+            }
+            confirmPanelHolder[0].setHoldingSeats(true);
+
+            UUID attemptId = (selection.attemptId() != null) ? selection.attemptId() : UUID.randomUUID();
+            AudienceCounts audience = new AudienceCounts(
+                    selection.adultCount(),
+                    selection.youthCount(),
+                    selection.seniorCount(),
+                    selection.preferentialCount()
+            );
+            SeatHoldRequest holdRequest = new SeatHoldRequest(
+                    sessionToken[0],
+                    attemptId,
+                    selection.showtime().showtimeId(),
+                    audience,
+                    selection.seatIds()
+            );
+
+            new SwingWorker<SeatHoldResult, Void>() {
+                @Override
+                protected SeatHoldResult doInBackground() {
+                    return bookingClient.holdSeats(holdRequest);
+                }
+
+                @Override
+                protected void done() {
+                    confirmPanelHolder[0].setHoldingSeats(false);
+                    SeatHoldResult holdResult;
+                    try {
+                        holdResult = get();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        holdResult = SeatHoldResult.failure(SeatHoldErrorCode.SERVER_ERROR);
+                    } catch (ExecutionException e) {
+                        holdResult = SeatHoldResult.failure(SeatHoldErrorCode.SERVER_ERROR);
+                    }
+
+                    if (!holdResult.success()) {
+                        String errorMsg = switch (holdResult.errorCode()) {
+                            case SESSION_EXPIRED -> "로그인 세션이 만료되었습니다. 다시 로그인해 주세요.";
+                            case SHOWTIME_CLOSED -> "이미 상영이 시작되어 예매할 수 없는 회차입니다.";
+                            case SHOWTIME_NOT_FOUND -> "선택한 상영 회차 정보를 찾을 수 없습니다.";
+                            case SEAT_CONFLICT -> {
+                                String seatsText = holdResult.conflictSeatIds().stream()
+                                        .map(id -> seatPanelHolder[0].getSeatCodeById(id))
+                                        .reduce((a, b) -> a + ", " + b)
+                                        .orElse("");
+                                yield seatsText.isEmpty()
+                                        ? "선택한 좌석 중 이미 점유된 좌석이 있습니다."
+                                        : "이미 선택되었거나 예매된 좌석입니다: " + seatsText;
+                            }
+                            case HOLD_EXPIRED -> "좌석 임시 확보 시간이 만료되었습니다. 다시 시도해 주세요.";
+                            case NETWORK_ERROR -> "서버와 연결할 수 없습니다.";
+                            case REQUEST_TIMEOUT -> "서버 응답 시간이 초과되었습니다.";
+                            default -> "좌석을 확보하지 못했습니다.";
+                        };
+                        JOptionPane.showMessageDialog(frame, errorMsg, "좌석 확보 실패", JOptionPane.WARNING_MESSAGE);
+
+                        if (holdResult.errorCode() == SeatHoldErrorCode.SEAT_CONFLICT) {
+                            seatPanelHolder[0].reloadCurrentShowtimeSeats();
+                            showPage("SEAT");
+                        }
+                        return;
+                    }
+
+                    activeHoldId[0] = holdResult.holdId();
+                    SeatSelectionResult heldSelection = selection.withHold(
+                            selection.totalPrice(),
+                            selection.discountAmount(),
+                            selection.discountDescription(),
+                            holdResult.holdId(),
+                            holdResult.expiresAt(),
+                            attemptId
+                    );
+                    paymentPanelHolder[0].setPaymentData(heldSelection);
+                    showPage("PAYMENT");
+                }
+            }.execute();
+        };
+
         AuthPanel authPanel = new AuthPanel(authClient, result -> {
             isLoggedIn[0] = true;
             sessionToken[0] = result.sessionToken();
             navBarPanel.setLoggedInUser(result.displayName());
             JOptionPane.showMessageDialog(frame, result.displayName() + "님, 로그인됐어요.");
-            if (pendingActionAfterLogin[0] != null) {
-                Runnable action = pendingActionAfterLogin[0];
-                pendingActionAfterLogin[0] = null;
-                action.run();
-            } else if (pendingPaymentSelection[0] != null) {
+            if (pendingPaymentSelection[0] != null) {
                 SeatSelectionResult pending = pendingPaymentSelection[0];
                 pendingPaymentSelection[0] = null;
-                paymentPanelHolder[0].setPaymentData(pending);
-                showPage("PAYMENT");
+                showPage("CONFIRM");
+                holdSeatsAndProceed.accept(pending);
             } else if (pendingPageAfterLogin[0] != null) {
                 String target = pendingPageAfterLogin[0];
                 pendingPageAfterLogin[0] = null;
@@ -176,52 +269,48 @@ public class ClientMain extends JFrame {
                                 paymentResult.selection().selectedSeats()
                         );
                     }
-                    seatPanelHolder[0].clearActiveHoldState();
+                    activeHoldId[0] = null;
                     bookingHistoryPanel.addBooking(paymentResult);
                     bookingCompletePanel.setCompleteData(paymentResult);
                     showPage("COMPLETE");
                 },
                 () -> {
+                    // PaymentPanel에서 '좌석 수정'으로 돌아갈 때 임시 확보 해제
+                    releaseActiveHold.run();
                     showPage("CONFIRM");
                 }
         );
         PaymentPanel paymentPanel = paymentPanelHolder[0];
         contentPanel.add(paymentPanel, "PAYMENT");
 
-        BookingClient bookingClient = new SocketBookingClient();
-
         BookingConfirmPanel bookingConfirmPanel = new BookingConfirmPanel(
+                bookingClient,
                 () -> {
-                    seatPanelHolder[0].releaseActiveHoldAndReload();
+                    // BookingConfirmPanel에서 '좌석 수정'으로 돌아갈 때 임시 확보 해제
+                    releaseActiveHold.run();
                     showPage("SEAT");
                 },
                 confirmedResult -> {
-                    if (!isLoggedIn[0]) {
+                    if (!isLoggedIn[0] || sessionToken[0] == null) {
                         pendingPaymentSelection[0] = confirmedResult;
                         JOptionPane.showMessageDialog(frame, "결제를 진행하려면 먼저 로그인해 주세요.");
                         showPage("AUTH");
                         return;
                     }
-                    paymentPanel.setPaymentData(confirmedResult);
-                    showPage("PAYMENT");
+                    holdSeatsAndProceed.accept(confirmedResult);
                 }
         );
+        confirmPanelHolder[0] = bookingConfirmPanel;
 
         final String[] previousShowtimePage = {"MOVIE_SHOWTIME"};
         SeatPanel seatPanel = new SeatPanel(
                 movieClient,
-                bookingClient,
-                () -> sessionToken[0],
-                afterLoginAction -> {
-                    pendingActionAfterLogin[0] = afterLoginAction;
-                    JOptionPane.showMessageDialog(frame, "좌석을 선택 완료하려면 먼저 로그인해 주세요.");
-                    showPage("AUTH");
-                },
                 selectionResult -> {
                     bookingConfirmPanel.setBookingData(selectionResult);
                     showPage("CONFIRM");
                 },
                 () -> {
+                    releaseActiveHold.run();
                     showPage(previousShowtimePage[0]);
                 }
         );
