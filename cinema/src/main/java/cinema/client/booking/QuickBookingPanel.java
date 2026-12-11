@@ -28,7 +28,7 @@ public class QuickBookingPanel extends JPanel {
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
     private static final DateTimeFormatter DATE_FORMAT_2 =
-            DateTimeFormatter.ofPattern("YYYY-MM-dd (E)", Locale.KOREAN); // 2026-12-08 (화)
+            DateTimeFormatter.ofPattern("yyyy-MM-dd (E)", Locale.KOREAN); // 2026-12-08 (화)
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm");
     private final MovieClient movieClient;

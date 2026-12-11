@@ -864,8 +864,6 @@ public class SeatPanel extends JPanel {
 
         panel.add(content, BorderLayout.CENTER);
         panel.add(bottomBox, BorderLayout.SOUTH);
-        panel.add(content, BorderLayout.CENTER);
-        panel.add(bottomBox, BorderLayout.SOUTH);
 
         return panel;
     }

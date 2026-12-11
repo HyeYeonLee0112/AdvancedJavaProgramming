@@ -30,7 +30,7 @@ public class BookingCompletePanel extends JPanel {
     private final Runnable onBookAnotherMovie;
 
     // 상단 예매번호
-    private final JLabel bookingNumberValueLabel = new JLabel("DEMO-001");
+    private final JLabel bookingNumberValueLabel = new JLabel("-");
 
     // 영화 정보 영역
     private final JLabel posterLabel = new JLabel();
@@ -75,7 +75,7 @@ public class BookingCompletePanel extends JPanel {
         if (detail != null) {
             BookingDetail.BookingSummary summary = detail.summary();
             bookingNumberValueLabel.setText(summary.bookingNumber());
-            paymentMethodValueLabel.setText(formatPaymentMethod(detail.paymentMethod()) + "  /  결제");
+            paymentMethodValueLabel.setText(formatPaymentMethod(detail.paymentMethod()));
 
             movieTitleLabel.setText(summary.movieTitle());
             if (detail.rating() != null && !detail.rating().isBlank()) {
@@ -135,7 +135,7 @@ public class BookingCompletePanel extends JPanel {
         }
 
         bookingNumberValueLabel.setText(paymentResult.bookingNumber());
-        paymentMethodValueLabel.setText(paymentResult.paymentMethod() + "  /  결제");
+        paymentMethodValueLabel.setText(paymentResult.paymentMethod());
         if (selection == null) {
             return;
         }

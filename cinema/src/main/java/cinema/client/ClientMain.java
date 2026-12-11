@@ -89,6 +89,27 @@ public class ClientMain extends JFrame {
 
         navBarPanel = new NavBarPanel(
                 page -> {
+                    if ("PAYMENT".equals(currentPageKey) && paymentPanelHolder[0] != null) {
+                        if (paymentPanelHolder[0].hasUnconfirmedAttempt()) {
+                            JOptionPane.showMessageDialog(
+                                    frame,
+                                    "결제 처리 중이거나 아직 확정 여부가 확인되지 않은 예매가 있습니다.\n결과 확인을 먼저 완료해 주세요.",
+                                    "이동 제한",
+                                    JOptionPane.WARNING_MESSAGE
+                            );
+                            return;
+                        }
+                        if (!"PAYMENT".equals(page)) {
+                            paymentPanelHolder[0].stopTimer();
+                            releaseActiveHold.run();
+                        }
+                    }
+
+                    if ("AUTH".equals(page)) {
+                        pendingPageAfterLogin[0] = null;
+                        pendingPaymentSelection[0] = null;
+                    }
+
                     if ("HISTORY".equals(page) && !isLoggedIn[0]) {
                         pendingPageAfterLogin[0] = "HISTORY";
                         JOptionPane.showMessageDialog(frame, "예매 내역을 조회하려면 먼저 로그인해 주세요.");
@@ -207,7 +228,7 @@ public class ClientMain extends JFrame {
                         JOptionPane.showMessageDialog(frame, errorMsg, "좌석 확보 실패", JOptionPane.WARNING_MESSAGE);
 
                         if (holdResult.errorCode() == SeatHoldErrorCode.SEAT_CONFLICT) {
-                            seatPanelHolder[0].reloadCurrentShowtimeSeats();
+                            seatPanelHolder[0].reloadCurrentShowtimeSeatsAndDeselect(holdResult.conflictSeatIds());
                             showPage("SEAT");
                         }
                         return;

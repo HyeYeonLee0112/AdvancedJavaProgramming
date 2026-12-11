@@ -434,16 +434,16 @@ public class PaymentPanel extends JPanel {
             first = false;
         }
 
-        JLabel footnote = new JLabel("실제 카드 정보나 계좌 입력 없이 예매를 확정합니다.");
-        footnote.setFont(new Font(UI.FONT, Font.PLAIN, 12));
-        footnote.setForeground(UI.COLOR_TEXT_SUB);
-        footnote.setAlignmentX(Component.LEFT_ALIGNMENT);
+//        JLabel footnote = new JLabel("실제 카드 정보나 계좌 입력 없이 예매를 확정합니다.");
+//        footnote.setFont(new Font(UI.FONT, Font.PLAIN, 12));
+//        footnote.setForeground(UI.COLOR_TEXT_SUB);
+//        footnote.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         card.add(header);
         card.add(Box.createVerticalStrut(14));
         card.add(grid);
         card.add(Box.createVerticalStrut(14));
-        card.add(footnote);
+//        card.add(footnote);
 
         updateMethodStyles();
         return card;
