@@ -61,7 +61,8 @@ public final class MovieService {
     // 캐시에 없는 영화만 조회해 완성된 상세 정보를 같은 영화의 요청들이 공유하게 함
     private Optional<MovieDetail> loadDetail(long movieId) throws SQLException {
         Optional<MovieDao.DetailRow> result = movies.getMovie(movieId);
-        if (result.isEmpty()) {
+        boolean missing = result.isEmpty();
+        if (missing) {
             return Optional.empty();
         }
         MovieDao.DetailRow row = result.orElseThrow();
