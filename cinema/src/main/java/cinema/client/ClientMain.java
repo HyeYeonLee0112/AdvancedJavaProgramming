@@ -3,7 +3,7 @@ package cinema.client;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
-import javax.swing.SwingWorker;
+import java.util.List;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -11,15 +11,13 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagLayout;
-import java.util.List;
 
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
-
-import com.formdev.flatlaf.FlatLightLaf;
+import javax.swing.SwingWorker;
 
 import cinema.client.auth.AuthPanel;
 import cinema.client.auth.NavBarPanel;
@@ -29,6 +27,7 @@ import cinema.client.admin.AdminLoginPanel;
 import cinema.client.booking.*;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
 import cinema.client.transport.*;
+import cinema.client.admin.*;
 
 import cinema.dto.booking.AudienceCounts;
 import cinema.dto.booking.ReleaseSeatHoldRequest;
@@ -39,6 +38,8 @@ import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.ShowtimeSummary;
+
+import com.formdev.flatlaf.FlatLightLaf;
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -62,6 +63,7 @@ public class ClientMain extends JFrame {
 
         final boolean[] isLoggedIn = {false};
         final String[] sessionToken = {null};
+        final String[] adminToken = {null};
         final String[] pendingPageAfterLogin = {null};
 
         final SeatSelectionResult[] pendingPaymentSelection = {null};
@@ -166,6 +168,22 @@ public class ClientMain extends JFrame {
         // client 객체 생성
         AuthClient authClient = new SocketAuthClient();
         MovieClient movieClient = new SocketMovieClient();
+        
+        Runnable logoutAdmin = () -> {
+            String tokenToLogout = adminToken[0];
+            adminToken[0] = null;
+            if (tokenToLogout != null) {
+                new SwingWorker<Void, Void>() {
+                    @Override
+                    protected Void doInBackground() {
+                        authClient.logout(tokenToLogout);
+                        return null;
+                    }
+                }.execute();
+            }
+            JOptionPane.showMessageDialog(frame, "관리자 로그아웃됐어요.");
+            showPage("HOME");
+        };
 
         // 영화 목록 API 호출
         MovieListResult movieListResult = movieClient.listMovies();
@@ -469,7 +487,9 @@ public class ClientMain extends JFrame {
         contentPanel.add(bookingConfirmPanel, "CONFIRM");
         contentPanel.add(seatPanel, "SEAT");
         AdminLoginPanel adminLoginPanel = new AdminLoginPanel(
-                () -> {
+                authClient,
+                result -> {
+                    adminToken[0] = result.sessionToken();
                     showPage("ADMIN_HOME");
                 },
                 () -> {
@@ -477,8 +497,16 @@ public class ClientMain extends JFrame {
                 }
         );
 
+        AdminManageMovies adminManageMovies = new AdminManageMovies(
+                targetTab -> showPage(targetTab),
+                logoutAdmin
+        );
+
         contentPanel.add(adminLoginPanel, "ADMIN_AUTH");
-        contentPanel.add(createPlaceholderPanel("관리자 화면 (추후 구현)"), "ADMIN_HOME");
+        contentPanel.add(adminManageMovies, "ADMIN_HOME");
+        contentPanel.add(createPlaceholderPanel("상영 편성 화면 (추후 구현)"), "ADMIN_SCHEDULE");
+        contentPanel.add(createPlaceholderPanel("예매 현황 화면 (추후 구현)"), "ADMIN_STATUS");
+        contentPanel.add(createPlaceholderPanel("통계 화면 (추후 구현)"), "ADMIN_STATS");
         contentPanel.add(homePanel, "HOME");
         contentPanel.add(authPanel, "AUTH");
         contentPanel.add(moviePanel, "MOVIES");
