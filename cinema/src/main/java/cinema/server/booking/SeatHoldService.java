@@ -17,13 +17,13 @@ import java.util.Optional;
 import java.util.OptionalLong;
 
 // 요청 회원과 좌석 상태를 확인하고 확보·해제에 필요한 DB 변경을 하나의 작업으로 관리함
-final class SeatHoldService {
+public final class SeatHoldService {
     private static final int DEFAULT_HOLD_SECONDS = 300;
     private final AuthService authService;
     private final int holdSeconds;
 
     // 서버가 사용하는 인증 서비스와 좌석 확보 제한 시간을 설정함
-    SeatHoldService(AuthService authService) {
+    public SeatHoldService(AuthService authService) {
         this.authService = authService;
         this.holdSeconds = configuredHoldSeconds();
     }

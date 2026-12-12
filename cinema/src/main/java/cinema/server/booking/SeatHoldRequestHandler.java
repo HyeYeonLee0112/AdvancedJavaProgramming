@@ -6,7 +6,6 @@ import cinema.dto.booking.SeatHoldErrorCode;
 import cinema.dto.booking.SeatHoldRequest;
 import cinema.dto.booking.SeatHoldResult;
 import cinema.protocol.BookingProtocol;
-import cinema.server.auth.AuthService;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -16,9 +15,9 @@ import java.util.Optional;
 public final class SeatHoldRequestHandler {
     private final SeatHoldService service;
 
-    // 로그인에서 발급한 세션을 같은 인증 서비스로 확인하게 함
-    public SeatHoldRequestHandler(AuthService authService) {
-        this.service = new SeatHoldService(authService);
+    // 서버에서 생성한 좌석 확보·해제 서비스를 전달받음
+    public SeatHoldRequestHandler(SeatHoldService service) {
+        this.service = service;
     }
 
     // 소켓에서 확보 해제 요청을 읽고 세션 검증을 거친 처리 결과를 전송함
