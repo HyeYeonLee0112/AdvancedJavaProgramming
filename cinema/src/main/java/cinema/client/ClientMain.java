@@ -72,6 +72,7 @@ public class ClientMain extends JFrame {
         
         BookingClient bookingClient = new SocketBookingClient();
         final BookingHistoryPanel[] historyPanelHolder = new BookingHistoryPanel[1];
+        final AuthPanel[] authPanelHolder = new AuthPanel[1];
 
         Runnable releaseActiveHold = () -> {
             Long holdToRelease = activeHoldId[0];
@@ -106,9 +107,16 @@ public class ClientMain extends JFrame {
                         }
                     }
 
-                    if ("AUTH".equals(page)) {
+                    if ("AUTH".equals(page) || "SIGN_UP".equals(page)) {
                         pendingPageAfterLogin[0] = null;
                         pendingPaymentSelection[0] = null;
+                        if (authPanelHolder[0] != null) {
+                            if ("SIGN_UP".equals(page)) {
+                                authPanelHolder[0].showSignUp();
+                            } else {
+                                authPanelHolder[0].showLogin();
+                            }
+                        }
                     }
 
                     if ("HISTORY".equals(page)) {
@@ -260,7 +268,7 @@ public class ClientMain extends JFrame {
             }.execute();
         };
         
-        AuthPanel authPanel = new AuthPanel(authClient, result -> {
+        AuthPanel authPanel = authPanelHolder[0] = new AuthPanel(authClient, result -> {
             isLoggedIn[0] = true;
             sessionToken[0] = result.sessionToken();
             navBarPanel.setLoggedInUser(result.displayName());
@@ -491,7 +499,8 @@ public class ClientMain extends JFrame {
 
     public static void showPage(String pageKey) {
         currentPageKey = pageKey;
-        cardLayout.show(contentPanel, pageKey);
+        String cardKey = "SIGN_UP".equals(pageKey) ? "AUTH" : pageKey;
+        cardLayout.show(contentPanel, cardKey);
         navBarPanel.setActivePage(pageKey);
     }
 

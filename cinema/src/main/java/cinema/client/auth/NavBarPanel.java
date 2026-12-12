@@ -65,7 +65,7 @@ public class NavBarPanel extends JPanel {
         rightPanel.setOpaque(false);
 
         loginButton = createNavButton("로그인", "AUTH");
-        signupButton = createNavButton("회원가입", "AUTH");
+        signupButton = createNavButton("회원가입", "SIGN_UP");
 
         userNameLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
         userNameLabel.setForeground(new Color(203, 213, 225));
@@ -141,15 +141,16 @@ public class NavBarPanel extends JPanel {
         for (Map.Entry<String, JButton> entry : navButtons.entrySet()) {
             String btnText = entry.getKey();
             JButton btn = entry.getValue();
-
+            
             boolean isActive = switch (pageKey) {
-                case "HOME" -> btnText.equals("홈");
-                case "MOVIES" -> btnText.equals("영화");
-                case "BOOKING" -> btnText.equals("예매");
-                case "ADMIN_AUTH", "ADMIN_HOME" -> btnText.equals("관리자 모드");
-                case "HISTORY" -> btnText.equals("예매 내역");
-                case "AUTH" -> btnText.equals("로그인");
-                default -> false;
+	            case "HOME" -> btnText.equals("홈");
+	            case "MOVIES" -> btnText.equals("영화");
+	            case "BOOKING" -> btnText.equals("예매");
+	            case "ADMIN_AUTH", "ADMIN_HOME" -> btnText.equals("관리자 모드");
+	            case "HISTORY" -> btnText.equals("예매 내역");
+	            case "AUTH" -> btnText.equals("로그인");
+	            case "SIGN_UP" -> btnText.equals("회원가입");
+	            default -> false;
             };
 
             btn.setBackground(isActive ? COLOR_PRIMARY : COLOR_DARK_BTN);
