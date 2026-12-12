@@ -134,6 +134,15 @@ public class ClientMain extends JFrame {
                         }
                         return;
                     }
+
+                    if ("ADMIN_AUTH".equals(page)) {
+                        if (adminToken[0] != null && !adminToken[0].isBlank()) {
+                            showPage("ADMIN_HOME");
+                        } else {
+                            showPage("ADMIN_AUTH");
+                        }
+                        return;
+                    }
                     showPage(page);
                 },
                 () -> {
