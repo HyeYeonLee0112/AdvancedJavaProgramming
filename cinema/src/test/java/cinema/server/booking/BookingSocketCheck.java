@@ -261,7 +261,9 @@ public final class BookingSocketCheck {
                         "존재하지 않는 영화 구분");
                 checkConfirmedTickets(token, createFixture("S13-sale"));
                 checkMidnightTicket(createFixture("S13-night"));
-                checkConcurrentSale(token, createFixture("S13-race"));
+                for (SaleOrder order : SaleOrder.values()) {
+                    checkConcurrentSale(token, createFixture("S13-race"), order);
+                }
                 // 로그인 당시 관리자였어도 권한 회수 직후의 요청은 네 가지 모두 거절해야 함
                 executeUpdate(changeRole, "CUSTOMER", account.memberId());
                 checkDeniedCommands(token, permissions.movieId(), AdminMovieErrorCode.ACCESS_DENIED);
@@ -355,8 +357,15 @@ public final class BookingSocketCheck {
         AdminMovieTimeCheck.checkMidnight(fixture.movieId(), showtime, start);
     }
 
+    // 순서를 정하지 않은 검사와 양쪽이 각각 먼저 처리되는 검사를 구분함
+    private enum SaleOrder {
+        ANY,           // 두 요청을 제약 없이 동시에 실행함
+        BOOKING_FIRST, // 영화 행을 잠가 관리자의 변경을 대기시킴
+        ADMIN_FIRST    // 회원 행을 잠가 고객의 결제를 대기시킴
+    }
+
     // 같은 회차에 결제와 종영일 단축을 동시에 보내고 먼저 저장된 결과만 유효한지 확인함
-    private static void checkConcurrentSale(String token, Fixture fixture) throws Exception {
+    private static void checkConcurrentSale(String token, Fixture fixture, SaleOrder order) throws Exception {
         long showtime = addShowtime(fixture, "23:00:00");
         var seats = List.of(fixture.a1(), fixture.a2());
         var held = hold(fixture.first(), showtime, seats);
@@ -366,7 +375,22 @@ public final class BookingSocketCheck {
         String daySql = "SELECT DATE(starts_at) FROM screenings WHERE screening_id = ?";
         LocalDate cutoff = readValue(daySql, LocalDate.class, showtime).minusDays(1);
         var start = new CyclicBarrier(2);
-        try (var clients = Executors.newFixedThreadPool(2)) {
+        try (var clients = Executors.newFixedThreadPool(2); var gate = TransactionManager.begin()) {
+            // 임의의 지연 시간에 의존하지 않고 두 요청 중 한쪽이 먼저 접근하는 행만 잠금 처리함
+            boolean bookingFirst = order == SaleOrder.BOOKING_FIRST;
+            boolean adminFirst = order == SaleOrder.ADMIN_FIRST;
+            if (bookingFirst) {
+                // 관리자만 변경을 위해 잠그는 영화 행을 테스트 연결에서 먼저 잠금 처리함
+                String lock = "SELECT id FROM movies WHERE id = ? FOR UPDATE";
+                try (var statement = gate.connection().prepareStatement(lock)) {
+                    statement.setLong(1, fixture.movieId());
+                    try (var rows = statement.executeQuery()) {
+                        check(rows.next(), "변경할 영화 잠금");
+                    }
+                }
+            } else if (adminFirst) {
+                check(SeatHoldDao.lockMember(gate.connection(), fixture.first().memberId()), "결제 회원 잠금");
+            }
             var bookingTask = clients.submit(() -> {
                 start.await(3, TimeUnit.SECONDS);
                 return CLIENT.createBooking(request);
@@ -375,6 +399,13 @@ public final class BookingSocketCheck {
                 start.await(3, TimeUnit.SECONDS);
                 return ADMIN.updateEndDate(token, fixture.movieId(), cutoff);
             });
+            // 먼저 실행한 쪽의 응답을 받은 뒤 테스트 연결의 잠금을 풀어 대기 중인 요청을 진행함
+            if (bookingFirst) {
+                check(bookingTask.get(8, TimeUnit.SECONDS).success(), "예매 우선 처리");
+            } else if (adminFirst) {
+                check(adminTask.get(8, TimeUnit.SECONDS).success(), "종영일 단축 우선 처리");
+            }
+            gate.finish(false);
             var booked = bookingTask.get(8, TimeUnit.SECONDS);
             var shortened = adminTask.get(8, TimeUnit.SECONDS);
             check(booked.success() != shortened.success(), "예매 확정과 종영일 단축 중 하나만 성공");
@@ -396,7 +427,7 @@ public final class BookingSocketCheck {
                 check(cutoff.equals(readValue(endSql, LocalDate.class, fixture.movieId())), "단축 날짜 저장");
             }
             String first = confirmedFirst ? "예매 확정" : "종영일 단축";
-            System.out.println("PASS S13 고객 결제와 관리자 단축 동시 요청 · " + first + " 우선");
+            System.out.println("PASS S13 고객 결제와 관리자 단축 동시 요청 " + order + " · " + first + " 우선");
         }
     }
 
