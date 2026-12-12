@@ -168,6 +168,8 @@ public final class BookingSocketCheck {
             check(bookingCount(request) == 1, "결제 요청당 예매 한 건");
             verifyStoredBooking(request, detail);
             checkSeatMap(fixture, showtime, SeatStatus.CONFIRMED);
+            var stored = CLIENT.getMyBooking(fixture.first().sessionToken(), detail.summary().bookingNumber());
+            check(stored.success() && detail.equals(stored.booking()), "최초 확정과 재조회 상세 전체 일치 " + method);
             check(claimCount(held.holdId(), "CONFIRMED") == 2, "요청한 좌석 두 개가 확정됨");
         }
         System.out.println("PASS 결제수단 4종과 심야 할인 경계");
