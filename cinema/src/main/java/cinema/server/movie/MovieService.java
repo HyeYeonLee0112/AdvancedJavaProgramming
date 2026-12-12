@@ -4,6 +4,8 @@ import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.MovieListResult;
+import cinema.dto.movie.SeatMapErrorCode;
+import cinema.dto.movie.SeatMapResult;
 import cinema.dto.movie.ShowtimeListResult;
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.ShowtimeStatus;
@@ -19,6 +21,7 @@ public final class MovieService {
     private static final Duration DETAIL_TTL = Duration.ofMinutes(5);
     private final MovieDao movies = new MovieDao();
     private final ShowtimeDao showtimes = new ShowtimeDao();
+    private final SeatMapDao seatMaps = new SeatMapDao();
     private final MovieDetailCache details;
 
     // 같은 영화의 동시 조회는 한 번으로 합치고 성공한 상세를 5분간 재사용함
@@ -95,4 +98,28 @@ public final class MovieService {
                 row.startsAt(), row.endsAt(), row.totalSeats(), remaining, status);
     }
 
+    // 존재하는 회차 중 상영 시작 전인 경우에만 현재 좌석을 반환함
+    SeatMapResult getSeatMap(long showtimeId) {
+        boolean invalidId = showtimeId <= 0;
+        if (invalidId) {
+            return SeatMapResult.failure(SeatMapErrorCode.INVALID_INPUT);
+        }
+
+        try {
+            Optional<SeatMapDao.SeatMap> result = seatMaps.getSeatMap(showtimeId);
+            boolean missing = result.isEmpty();
+            if (missing) {
+                return SeatMapResult.failure(SeatMapErrorCode.SHOWTIME_NOT_FOUND);
+            }
+            SeatMapDao.SeatMap map = result.orElseThrow();
+            boolean started = map.started();
+            if (started) {
+                return SeatMapResult.failure(SeatMapErrorCode.SHOWTIME_CLOSED);
+            }
+            return new SeatMapResult(true, map.seats(), null);
+        } catch (SQLException | IllegalStateException error) {
+            System.err.println("좌석 배치를 조회하지 못했습니다.");
+            return SeatMapResult.failure(SeatMapErrorCode.SERVER_ERROR);
+        }
+    }
 }
