@@ -9,6 +9,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
 
@@ -121,6 +122,26 @@ public final class AuthService {
     // 유효한 토큰의 회원 번호를 조회하고, 찾지 못하면 빈 결과를 반환함.
     public OptionalLong findSessionMember(String token) {
         return sessions.findMember(token);
+    }
+
+    // 관리자 요청의 세션과 현재 권한을 검사하고 거절 이유가 있을 때 반환함.
+    public Optional<AuthErrorCode> requireAdmin(String token) {
+        OptionalLong member = findSessionMember(token);
+        boolean hasNoSession = member.isEmpty();
+        if (hasNoSession) {
+            return Optional.of(AuthErrorCode.SESSION_EXPIRED);
+        }
+
+        try {
+            // 토큰을 발급한 뒤 권한을 회수한 회원도 차단할 수 있도록 DB를 다시 확인함.
+            boolean hasAdminRole = members.hasAdminRole(member.getAsLong());
+            if (!hasAdminRole) {
+                return Optional.of(AuthErrorCode.ACCESS_DENIED);
+            }
+            return Optional.empty();
+        } catch (SQLException | IllegalStateException error) {
+            return Optional.of(AuthErrorCode.SERVER_ERROR);
+        }
     }
 
     // 로그아웃한 회원의 토큰을 세션 저장소에서 제거함.

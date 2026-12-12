@@ -5,7 +5,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Optional;
 
-// MySQL에 회원 정보를 저장하고 로그인에 필요한 비밀번호 검증 정보와 권한을 조회함.
+// MySQL에 회원 정보를 저장하고 비밀번호 검증에 필요한 정보와 현재 관리자 권한을 조회함.
 public class MemberDao {
 
     // SELECT로 읽은 회원 한 행을 담고 record가 제공하는 id(), hash() 등으로 각 값을 조회함.
@@ -88,6 +88,25 @@ public class MemberDao {
                 // 비밀번호 검증 정보와 관리자 여부를 인증 서비스에 반환함.
                 Member member = new Member(id, name, salt, hash, iterations, admin);
                 return Optional.of(member);
+            }
+        }
+    }
+
+    // 세션의 회원 번호로 현재 관리자 권한을 확인함.
+    boolean hasAdminRole(long memberId) throws SQLException {
+        // 회원이 현재 관리자일 때만 결과가 나오도록 조회함.
+        String sql = """
+                SELECT 1
+                FROM members
+                WHERE id = ?
+                  AND member_role = 'ADMIN'
+                """;
+
+        try (var connection = DbConnection.open();
+             var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, memberId);
+            try (var rows = statement.executeQuery()) {
+                return rows.next();
             }
         }
     }
