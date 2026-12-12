@@ -16,6 +16,7 @@ final class SeatMapDao {
 
     // 상영 중인 영화에 속한 회차의 좌석을 행·열 순으로 조회함
     Optional<SeatMap> getSeatMap(long showtimeId) throws SQLException {
+        // 종영일이 변경된 뒤 이전 회차 번호로 접근해도 현재 판매 기간을 검사함
         // 유효한 임시 확보와 확정 좌석을 구분하고 만료된 점유는 빈 좌석으로 조회함
         String sql = """
                 SELECT s.starts_at <= CURRENT_TIMESTAMP AS has_started,
@@ -26,7 +27,12 @@ final class SeatMapDao {
                            ELSE 'AVAILABLE'
                        END AS seat_status
                 FROM screenings s
-                JOIN movies m ON m.id = s.movie_id AND m.is_showing = TRUE
+                JOIN movies m ON m.id = s.movie_id
+                  AND m.is_showing = TRUE
+                  AND m.release_date <= CURRENT_DATE
+                  AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE)
+                  AND DATE(s.starts_at) >= m.release_date
+                  AND (m.end_date IS NULL OR DATE(s.starts_at) <= m.end_date)
                 JOIN seats t ON t.auditorium_id = s.auditorium_id
                 LEFT JOIN seat_claims c ON c.screening_id = s.screening_id AND c.seat_id = t.seat_id
                 WHERE s.screening_id = ?
