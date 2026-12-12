@@ -13,7 +13,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 // 별도 테스트 DB에 연결한 ServerMain을 먼저 실행하고 S13_EMAIL과 S13_PASSWORD에 테스트 관리자 계정을 지정함
-// 실행할 때마다 영화 한 편을 등록해 판매 기간을 바꾸고 종영한 뒤 관리자 목록에 남는지 확인함
+// 실행할 때마다 테스트 영화 두 편을 등록해 개봉 예정·상영 중·종영 상태별로 관리자 카드 정보를 확인함
 public final class AdminMovieSocketCheck {
     private static final SocketAdminClient ADMIN = new SocketAdminClient();
 
@@ -30,12 +30,26 @@ public final class AdminMovieSocketCheck {
         check(login.success(), "관리자 로그인 " + login.errorCode());
         String token = login.sessionToken();
         try {
+            checkUpcomingMovie(token);
             checkMovieChanges(token);
         } finally {
             check(auth.logout(token).success(), "관리자 로그아웃");
         }
         check(ADMIN.listMovies(token).errorCode() == AdminMovieErrorCode.SESSION_EXPIRED, "로그아웃 후 조회 거절");
         System.out.println("PASS S13 영화 관리");
+    }
+
+    // 고객에게 공개되기 전에도 관리자 목록만으로 카드의 모든 항목을 표시할 수 있는지 검증함
+    private static void checkUpcomingMovie(String token) {
+        LocalDate release = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(2);
+        var request = new RegisterMovieRequest("S13 개봉 예정", "애니메이션", "12세 이상",
+                97, release, release.plusDays(10), "");
+        var created = ADMIN.registerMovie(token, request);
+        check(created.success(), "개봉 예정작 등록 " + created.errorCode());
+        var movie = findMovie(token, created.movieId());
+        check(movie.status() == MovieStatus.UPCOMING, "개봉 예정 상태");
+        check(request.endDate().equals(movie.endDate()), "개봉 예정작 종영일 유지");
+        checkCard(movie, request);
     }
 
     // 등록한 영화 번호로만 요청하고 거절된 변경은 기존 날짜에 영향을 주지 않는지 확인함
@@ -47,6 +61,7 @@ public final class AdminMovieSocketCheck {
         long id = created.movieId();
         var movie = findMovie(token, id);
         check(movie.status() == MovieStatus.SHOWING && movie.endDate() == null, "종영일 미정으로 등록");
+        checkCard(movie, request);
 
         check(ADMIN.updateEndDate(token, id, today).success(), "개봉일 당일 종영 허용");
         var invalid = ADMIN.updateEndDate(token, id, today.minusDays(1));
@@ -60,7 +75,18 @@ public final class AdminMovieSocketCheck {
         check(customer.getMovie(id).success(), "종영 직전 고객 상세 조회");
         check(ADMIN.retireMovie(token, id).success(), "즉시 종영");
         check(customer.getMovie(id).errorCode() == MovieErrorCode.MOVIE_NOT_FOUND, "종영 후 고객 상세 제외");
-        check(findMovie(token, id).status() == MovieStatus.ENDED, "관리자 목록에서 종영작 유지");
+        var ended = findMovie(token, id);
+        check(ended.status() == MovieStatus.ENDED, "관리자 목록에서 종영작 유지");
+        checkCard(ended, request);
+    }
+
+    // 소켓의 전송 순서가 바뀌거나 조회 필드가 빠지면 어떤 항목이 다른지 확인함
+    private static void checkCard(AdminMovieSummary movie, RegisterMovieRequest request) {
+        check(request.title().equals(movie.title()), "카드 제목");
+        check(request.genre().equals(movie.genre()), "카드 장르");
+        check(request.runtimeMinutes() == movie.runtimeMinutes(), "카드 상영시간");
+        check(request.rating().equals(movie.rating()), "카드 관람등급");
+        check(request.releaseDate().equals(movie.releaseDate()), "카드 개봉일");
     }
 
     // 같은 제목으로 반복 실행해도 이번 실행에서 받은 영화 번호로만 비교함
