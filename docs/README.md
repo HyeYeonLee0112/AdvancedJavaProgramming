@@ -29,3 +29,4 @@
 | --- | --- | --- |
 | 2026-12-12 | [ADR 0001 · 화면에 보낼 응답 DTO는 서비스에서 만든다](server/decisions/0001-response-dto-in-service.md) | 예매 직후와 재조회 시 같은 코드로 표를 구성합니다. |
 | 2026-12-12 | [ADR 0002 · 좌석과 예매의 트랜잭션 처리를 한곳에서 관리한다](server/decisions/0002-transaction-manager.md) | 네 작업의 성공 조건을 구분하면서 DB 저장과 복구 절차를 통일합니다. |
+| 2026-12-12 | [ADR 0003 · ServerMain에서 서비스를 만들고 생성자로 전달한다](server/decisions/0003-service-constructor-injection.md) | 로그인 상태를 공유하는 기능과 예매에 필요한 서비스를 한곳에서 확인합니다. |
