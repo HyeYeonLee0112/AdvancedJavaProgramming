@@ -28,12 +28,14 @@ import cinema.protocol.BookingProtocol;
 import cinema.server.ServerMain;
 import cinema.server.auth.AuthService;
 import cinema.server.db.DbConnection;
+import cinema.server.db.TransactionManager;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -68,6 +70,7 @@ public final class BookingSocketCheck {
     public static void main(String[] args) throws Exception {
         requireTestSchema();
         requireFreePort();
+        checkTransactionFailure();
         Process server = startServer();
         try {
             waitForServer(server);
@@ -96,6 +99,25 @@ public final class BookingSocketCheck {
                 server.waitFor(5, TimeUnit.SECONDS);
             }
         }
+    }
+
+    // 복구 도중 오류가 발생해도 서비스가 처음 던진 예외를 그대로 받는지 확인함
+    private static void checkTransactionFailure() throws SQLException {
+        var original = new IllegalStateException("검사용 업무 오류");
+        try (TransactionManager transaction = TransactionManager.begin()) {
+            Connection connection = transaction.connection();
+            check(!connection.getAutoCommit(), "자동 저장 비활성화");
+            check(connection.getTransactionIsolation() == Connection.TRANSACTION_READ_COMMITTED, "격리 수준 유지");
+
+            // 검사 전용 연결을 먼저 닫아서 예외 발생 후 롤백까지 실패하는 상황을 재현함
+            connection.close();
+            throw original;
+        } catch (IllegalStateException failure) {
+            check(failure == original, "최초 업무 예외 보존");
+            Throwable[] suppressed = failure.getSuppressed();
+            check(suppressed.length == 1 && suppressed[0] instanceof SQLException, "롤백 오류를 추가 예외로 보존");
+        }
+        System.out.println("PASS 트랜잭션 설정과 롤백 실패 시 최초 예외 보존");
     }
 
     // 클라이언트의 입력 검사와 별도로 서버가 잘못된 요청과 마감 회차를 구분하는지 확인함
