@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 // DB 대신 조회 횟수를 세는 함수를 사용해 영화 상세 캐시와 재시도를 검증함
 public final class MovieServiceCheck {
@@ -21,7 +22,26 @@ public final class MovieServiceCheck {
         checkSharedDetail();
         checkInvalidationDuringLoad();
         checkExpiryAndRetry();
-        System.out.println("PASS 영화 상세 동시 조회, 개별 갱신, 만료와 오류 후 재조회");
+        checkMidnightExpiry();
+        System.out.println("PASS 영화 상세 동시 조회, 개별 갱신, 시간·날짜 만료와 오류 후 재조회");
+    }
+
+    // 자정에 종영한 영화는 5분이 지나지 않아도 전날 상세를 재사용하지 않는지 확인함
+    private static void checkMidnightExpiry() {
+        LocalDate lastDay = LocalDate.of(2026, 12, 20);
+        var today = new AtomicReference<>(lastDay);
+        var calls = new AtomicInteger();
+        var service = new MovieService(new MovieDetailCache(id -> {
+            int version = calls.incrementAndGet();
+            boolean ended = today.get().isAfter(lastDay);
+            return ended ? Optional.empty() : Optional.of(detail(id, version));
+        }, Duration.ofMinutes(5), today::get));
+
+        check(service.getMovie(1).success() && service.getMovie(1).success(), "종영 당일 상세 조회");
+        check(calls.get() == 1, "같은 날 캐시 재사용");
+        today.set(lastDay.plusDays(1));
+        check(service.getMovie(1).errorCode() == MovieErrorCode.MOVIE_NOT_FOUND, "자정 이후 종영작 제외");
+        check(calls.get() == 2, "날짜가 바뀐 첫 요청에서 재조회");
     }
 
     // 같은 영화의 요청은 한 번만 조회하고 변경한 영화만 다시 불러오는지 확인함

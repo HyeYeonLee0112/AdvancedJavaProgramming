@@ -69,7 +69,7 @@ public final class SeatHoldService {
             return SeatHoldResult.failure(SeatHoldErrorCode.SHOWTIME_NOT_FOUND);
         }
         // 잠금 대기 중 상영이 시작됐을 수 있어 잠금 이후의 DB 시각을 사용함
-        LocalDateTime now = SeatHoldDao.currentTimeForShowingMovie(connection, screening.movieId());
+        LocalDateTime now = SeatHoldDao.currentTimeForShowingMovie(connection, screening);
         boolean movieEnded = now == null;
         if (movieEnded) {
             return SeatHoldResult.failure(SeatHoldErrorCode.SHOWTIME_NOT_FOUND);
