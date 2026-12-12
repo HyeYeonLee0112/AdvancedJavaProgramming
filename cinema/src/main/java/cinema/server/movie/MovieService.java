@@ -5,8 +5,10 @@ import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
+import cinema.dto.movie.SeatInfo;
 import cinema.dto.movie.SeatMapErrorCode;
 import cinema.dto.movie.SeatMapResult;
+import cinema.dto.movie.SeatStatus;
 import cinema.dto.movie.ShowtimeListResult;
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.ShowtimeStatus;
@@ -143,7 +145,12 @@ public final class MovieService {
             if (started) {
                 return SeatMapResult.failure(SeatMapErrorCode.SHOWTIME_CLOSED);
             }
-            return new SeatMapResult(true, map.seats(), null);
+            // 조회한 행·열 순서를 유지하면서 예매 가능한 회차의 좌석만 화면에 전달함
+            List<SeatInfo> seats = new ArrayList<>();
+            for (SeatMapDao.SeatRow seat : map.seats()) {
+                seats.add(new SeatInfo(seat.seatId(), seat.row(), seat.number(), SeatStatus.valueOf(seat.status())));
+            }
+            return new SeatMapResult(true, seats, null);
         } catch (SQLException | IllegalStateException error) {
             System.err.println("좌석 배치를 조회하지 못했습니다.");
             return SeatMapResult.failure(SeatMapErrorCode.SERVER_ERROR);

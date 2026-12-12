@@ -1,7 +1,5 @@
 package cinema.server.movie;
 
-import cinema.dto.movie.SeatInfo;
-import cinema.dto.movie.SeatStatus;
 import cinema.server.db.DbConnection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -10,8 +8,11 @@ import java.util.Optional;
 
 // 선택한 회차의 상영관 배치와 그 회차의 현재 좌석 점유를 MySQL에서 읽음
 final class SeatMapDao {
+    // DB에서 읽은 좌석 위치와 조회 시점의 점유 상태를 보관함
+    record SeatRow(long seatId, String row, int number, String status) {}
+
     // 같은 시점에 조회한 상영 시작 여부와 좌석별 점유 정보를 전달함
-    record SeatMap(boolean started, List<SeatInfo> seats) {}
+    record SeatMap(boolean started, List<SeatRow> seats) {}
 
     // 상영 중인 영화에 속한 회차의 좌석을 행·열 순으로 조회함
     Optional<SeatMap> getSeatMap(long showtimeId) throws SQLException {
@@ -42,10 +43,10 @@ final class SeatMapDao {
                 }
                 boolean hasStarted = rows.getBoolean("has_started");
 
-                List<SeatInfo> seats = new ArrayList<>();
+                List<SeatRow> seats = new ArrayList<>();
                 do {
-                    seats.add(new SeatInfo(rows.getLong("seat_id"), rows.getString("seat_row"),
-                            rows.getInt("seat_number"), SeatStatus.valueOf(rows.getString("seat_status"))));
+                    seats.add(new SeatRow(rows.getLong("seat_id"), rows.getString("seat_row"),
+                            rows.getInt("seat_number"), rows.getString("seat_status")));
                 } while (rows.next());
                 return Optional.of(new SeatMap(hasStarted, seats));
             }
