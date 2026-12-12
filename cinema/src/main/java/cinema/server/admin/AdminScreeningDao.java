@@ -164,4 +164,25 @@ final class AdminScreeningDao {
             }
         }
     }
+
+    // 같은 관의 기존 회차와 새 회차가 겹치는지 검사함
+    List<ScreeningCard> conflicts(
+            Connection connection, long hallId, long exceptScreeningId, LocalDateTime start, LocalDateTime end
+    ) throws SQLException {
+        // 전날부터 이어진 회차도 검사하고, 한 회차가 끝나는 순간 다음 회차가 시작하면 겹침에서 제외함
+        String sql = SCREENING_SELECT + """
+                  AND s.auditorium_id = ?
+                  AND s.screening_id <> ?
+                  AND s.starts_at < ?
+                  AND TIMESTAMPADD(MINUTE, m.runtime_minutes, s.starts_at) > ?
+                ORDER BY s.starts_at, s.screening_id
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, hallId);
+            statement.setLong(2, exceptScreeningId);
+            statement.setObject(3, end);
+            statement.setObject(4, start);
+            return readCards(statement);
+        }
+    }
 }
