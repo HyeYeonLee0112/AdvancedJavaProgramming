@@ -33,6 +33,7 @@ import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.TimeBand;
 import cinema.protocol.BookingProtocol;
 import cinema.server.ServerMain;
+import cinema.server.admin.AdminMovieTimeCheck;
 import cinema.server.auth.AuthService;
 import cinema.server.db.DbConnection;
 import cinema.server.db.TransactionManager;
@@ -251,6 +252,7 @@ public final class BookingSocketCheck {
             check(admin.success(), "테스트 관리자 로그인 " + admin.errorCode());
             try {
                 checkConfirmedTickets(admin.sessionToken(), createFixture("S13-sale"));
+                checkMidnightTicket(createFixture("S13-night"));
             } finally {
                 AUTH.logout(admin.sessionToken());
             }
@@ -327,6 +329,16 @@ public final class BookingSocketCheck {
         check(ADMIN.updateEndDate(token, movie, lastDay).success(), "마지막 표 취소 후 단축 허용");
         check(savedBookingStatus(firstNumber) == BookingStatus.CANCELLED
                 && savedBookingStatus(secondNumber) == BookingStatus.CANCELLED, "두 건의 취소 내역 유지");
+    }
+
+    // 다음 날 새벽까지 상영하는 별도 회차에 확정 표를 만든 뒤 실제 종영 검사 쿼리를 실행함
+    private static void checkMidnightTicket(Fixture fixture) throws SQLException {
+        long showtime = addShowtime(fixture, "23:00:00");
+        bookForHistory(fixture.first(), showtime, List.of(fixture.a1(), fixture.a2()));
+        // 테스트 회차를 편성한 DB에서 정확한 시작일과 시작 시각을 가져옴
+        String sql = "SELECT starts_at FROM screenings WHERE screening_id = ?";
+        LocalDateTime start = readValue(sql, LocalDateTime.class, showtime);
+        AdminMovieTimeCheck.checkMidnight(fixture.movieId(), showtime, start);
     }
 
     // 같은 배치에서 선택한 두 좌석의 상태만 바뀌고 나머지는 빈 좌석인지 확인함
