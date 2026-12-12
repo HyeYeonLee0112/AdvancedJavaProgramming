@@ -23,11 +23,14 @@ final class MovieDao {
 
     // 상영작 정보를 표시 순서대로 조회함
     List<MovieRow> listMovies() throws SQLException {
+        // 개봉일과 종영일을 포함해 오늘 판매하는 영화만 조회함
         String sql = """
                 SELECT id, title, english_title, search_alias, genre, rating,
                        runtime_minutes, poster_ref, release_date, is_rerelease, audience_count, score
                 FROM movies
                 WHERE is_showing = TRUE
+                  AND release_date <= CURRENT_DATE
+                  AND (end_date IS NULL OR end_date >= CURRENT_DATE)
                 ORDER BY id ASC
                 """;
 
@@ -44,11 +47,15 @@ final class MovieDao {
 
     // 영화 번호에 해당하는 상영작의 상세 정보를 조회함.
     Optional<DetailRow> getMovie(long movieId) throws SQLException {
+        // 예전에 받은 영화 번호로도 판매 기간 밖의 상세를 열 수 없도록 검사함
         String sql = """
                 SELECT id, title, english_title, search_alias, genre, rating, runtime_minutes,
                        poster_ref, synopsis, release_date, is_rerelease, audience_count, score, official_url, backdrop_ref
                 FROM movies
-                WHERE id = ? AND is_showing = TRUE
+                WHERE id = ?
+                  AND is_showing = TRUE
+                  AND release_date <= CURRENT_DATE
+                  AND (end_date IS NULL OR end_date >= CURRENT_DATE)
                 """;
 
         try (var connection = DbConnection.open();
