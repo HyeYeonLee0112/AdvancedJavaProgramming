@@ -4,6 +4,7 @@ import cinema.client.transport.AuthClient;
 import cinema.client.transport.BookingClient;
 import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketBookingClient;
+import cinema.client.transport.SocketMovieClient;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
 import cinema.dto.auth.SignUpRequest;
@@ -69,6 +70,7 @@ public final class BookingSocketCheck {
         try {
             waitForServer(server);
             Fixture fixture = createFixture("S7");
+            checkMovieSummary(fixture);
             checkQuoteFailures(fixture);
             checkPaymentMethods(fixture);
             checkConcurrentHolds(fixture);
@@ -115,6 +117,15 @@ public final class BookingSocketCheck {
         var closed = CLIENT.getQuote(new QuoteRequest(started, AUDIENCE));
         check(closed.errorCode() == QuoteErrorCode.SHOWTIME_CLOSED, "시작한 회차 견적 거절");
         System.out.println("PASS 금액 조회 입력 검증, 회차 없음과 마감 구분");
+    }
+
+    // 목록과 상세의 기본 영화 정보가 같은지 실제 소켓 응답으로 비교함
+    private static void checkMovieSummary(Fixture fixture) {
+        var movies = new SocketMovieClient();
+        var list = movies.listMovies();
+        var detail = movies.getMovie(fixture.movieId());
+        check(list.success() && detail.success(), "영화 목록과 상세 조회 성공");
+        check(list.movies().contains(detail.movie().summary()), "목록과 상세의 영화 기본 정보 일치");
     }
 
     // 결제수단 네 가지와 심야 경계의 견적·확정 응답·저장값을 대조함
