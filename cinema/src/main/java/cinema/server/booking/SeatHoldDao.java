@@ -8,7 +8,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -154,15 +153,6 @@ final class SeatHoldDao {
         }
     }
 
-    // 실패 원인을 유지하면서 되돌리기에서 발생한 오류도 함께 남김
-    static void rollbackAfterFailure(Connection connection, Exception failure) {
-        try {
-            connection.rollback();
-        } catch (SQLException rollbackError) {
-            failure.addSuppressed(rollbackError);
-        }
-    }
-
     // 좌석 순서가 달라도 같은 묶음으로 비교하도록 정렬한 번호를 연결함
     static String seatKey(List<Long> seats) {
         return seats.stream().sorted().map(String::valueOf).collect(Collectors.joining(","));
@@ -176,10 +166,10 @@ final class SeatHoldDao {
                 FROM seats
                 WHERE auditorium_id = ?
                   AND seat_id IN (%s)
-                """.formatted(placeholders(seats));
+                """.formatted(SeatSql.placeholders(seats));
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, auditoriumId);
-            bindSeatIds(statement, 2, seats);
+            SeatSql.bindSeatIds(statement, 2, seats);
             try (var rows = statement.executeQuery()) {
                 rows.next();
                 return rows.getInt(1);
@@ -198,11 +188,11 @@ final class SeatHoldDao {
                   AND (claim_state = 'CONFIRMED' OR expires_at > ?)
                   AND seat_id IN (%s)
                 ORDER BY seat_id
-                """.formatted(placeholders(seats));
+                """.formatted(SeatSql.placeholders(seats));
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, showtimeId);
             statement.setObject(2, now);
-            bindSeatIds(statement, 3, seats);
+            SeatSql.bindSeatIds(statement, 3, seats);
             try (var rows = statement.executeQuery()) {
                 List<Long> conflicts = new ArrayList<>();
                 while (rows.next()) {
@@ -224,11 +214,11 @@ final class SeatHoldDao {
                   AND claim_state = 'HELD'
                   AND expires_at <= ?
                   AND seat_id IN (%s)
-                """.formatted(placeholders(seats));
+                """.formatted(SeatSql.placeholders(seats));
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, showtimeId);
             statement.setObject(2, now);
-            bindSeatIds(statement, 3, seats);
+            SeatSql.bindSeatIds(statement, 3, seats);
             statement.executeUpdate();
         }
     }
@@ -284,18 +274,6 @@ final class SeatHoldDao {
                 statement.addBatch();
             }
             statement.executeBatch();
-        }
-    }
-
-    // 요청한 좌석 수만큼 SQL 바인딩 자리를 생성함
-    static String placeholders(List<Long> seats) {
-        return String.join(", ", Collections.nCopies(seats.size(), "?"));
-    }
-
-    // 좌석 번호를 문자열 붙이기 없이 각 입력 자리에 설정함
-    static void bindSeatIds(PreparedStatement statement, int start, List<Long> seats) throws SQLException {
-        for (int index = 0; index < seats.size(); index++) {
-            statement.setLong(start + index, seats.get(index));
         }
     }
 }

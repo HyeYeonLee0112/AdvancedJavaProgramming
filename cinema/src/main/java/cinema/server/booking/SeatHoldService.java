@@ -62,7 +62,7 @@ final class SeatHoldService {
                 }
                 return result;
             } catch (SQLException | RuntimeException error) {
-                SeatHoldDao.rollbackAfterFailure(connection, error);
+                DbConnection.rollbackAfterFailure(connection, error);
                 throw error;
             }
         }
@@ -170,7 +170,7 @@ final class SeatHoldService {
                 }
                 return error;
             } catch (SQLException | RuntimeException error) {
-                SeatHoldDao.rollbackAfterFailure(connection, error);
+                DbConnection.rollbackAfterFailure(connection, error);
                 throw error;
             }
         }
