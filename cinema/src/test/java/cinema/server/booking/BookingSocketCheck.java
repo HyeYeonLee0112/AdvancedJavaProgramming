@@ -4,6 +4,7 @@ import cinema.client.transport.AuthClient;
 import cinema.client.transport.BookingClient;
 import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketBookingClient;
+import cinema.client.transport.SocketMovieClient;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
 import cinema.dto.auth.SignUpRequest;
@@ -15,20 +16,26 @@ import cinema.dto.booking.BookingErrorCode;
 import cinema.dto.booking.CreateBookingRequest;
 import cinema.dto.booking.PaymentMethod;
 import cinema.dto.booking.PriceQuote;
+import cinema.dto.booking.QuoteErrorCode;
 import cinema.dto.booking.QuoteRequest;
 import cinema.dto.booking.ReleaseSeatHoldRequest;
 import cinema.dto.booking.SeatHoldErrorCode;
 import cinema.dto.booking.SeatHoldRequest;
 import cinema.dto.booking.SeatHoldResult;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatStatus;
 import cinema.protocol.BookingProtocol;
 import cinema.server.ServerMain;
+import cinema.server.auth.AuthService;
 import cinema.server.db.DbConnection;
+import cinema.server.db.TransactionManager;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -63,10 +70,13 @@ public final class BookingSocketCheck {
     public static void main(String[] args) throws Exception {
         requireTestSchema();
         requireFreePort();
+        checkTransactionFailure();
         Process server = startServer();
         try {
             waitForServer(server);
             Fixture fixture = createFixture("S7");
+            checkMovieSummary(fixture);
+            checkQuoteFailures(fixture);
             checkPaymentMethods(fixture);
             checkConcurrentHolds(fixture);
             checkDeclineAndRetry(fixture);
@@ -91,6 +101,67 @@ public final class BookingSocketCheck {
         }
     }
 
+    // 복구 도중 오류가 발생해도 서비스가 처음 던진 예외를 그대로 받는지 확인함
+    private static void checkTransactionFailure() throws SQLException {
+        var original = new IllegalStateException("검사용 업무 오류");
+        try (TransactionManager transaction = TransactionManager.begin()) {
+            Connection connection = transaction.connection();
+            check(!connection.getAutoCommit(), "자동 저장 비활성화");
+            check(connection.getTransactionIsolation() == Connection.TRANSACTION_READ_COMMITTED, "격리 수준 유지");
+
+            // 검사 전용 연결을 먼저 닫아서 예외 발생 후 롤백까지 실패하는 상황을 재현함
+            connection.close();
+            throw original;
+        } catch (IllegalStateException failure) {
+            check(failure == original, "최초 업무 예외 보존");
+            Throwable[] suppressed = failure.getSuppressed();
+            check(suppressed.length == 1 && suppressed[0] instanceof SQLException, "롤백 오류를 추가 예외로 보존");
+        }
+        System.out.println("PASS 트랜잭션 설정과 롤백 실패 시 최초 예외 보존");
+    }
+
+    // 클라이언트의 입력 검사와 별도로 서버가 잘못된 요청과 마감 회차를 구분하는지 확인함
+    private static void checkQuoteFailures(Fixture fixture) throws SQLException {
+        // 클라이언트가 전송 전에 거르는 잘못된 회차 번호와 인원은 서비스에 직접 전달함
+        var service = new QuoteService();
+        var invalidId = service.getQuote(new QuoteRequest(0, AUDIENCE));
+        check(invalidId.errorCode() == QuoteErrorCode.INVALID_INPUT, "잘못된 회차 번호 거절");
+        var noAudience = service.getQuote(new QuoteRequest(1, new AudienceCounts(0, 0, 0, 0)));
+        check(noAudience.errorCode() == QuoteErrorCode.INVALID_INPUT, "0명 견적 거절");
+
+        // 실제 소켓을 통해 조회 실패 사유가 클라이언트까지 유지되는지 확인함
+        var missing = CLIENT.getQuote(new QuoteRequest(Long.MAX_VALUE, AUDIENCE));
+        check(missing.errorCode() == QuoteErrorCode.SHOWTIME_NOT_FOUND, "존재하지 않는 회차 구분");
+        // 컴퓨터 간 시각 차이에 영향받지 않도록 DB 기준으로 이미 시작한 회차를 생성함
+        String sql = """
+                INSERT INTO screenings (movie_id, auditorium_id, starts_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP - INTERVAL 1 MINUTE)
+                """;
+        long started = insert(sql, fixture.movieId(), fixture.auditoriumId());
+        var closed = CLIENT.getQuote(new QuoteRequest(started, AUDIENCE));
+        check(closed.errorCode() == QuoteErrorCode.SHOWTIME_CLOSED, "시작한 회차 견적 거절");
+        System.out.println("PASS 금액 조회 입력 검증, 회차 없음과 마감 구분");
+    }
+
+    // 목록과 상세의 기본 영화 정보가 같은지 실제 소켓 응답으로 비교함
+    private static void checkMovieSummary(Fixture fixture) {
+        var movies = new SocketMovieClient();
+        var list = movies.listMovies();
+        var detail = movies.getMovie(fixture.movieId());
+        check(list.success() && detail.success(), "영화 목록과 상세 조회 성공");
+        check(list.movies().contains(detail.movie().summary()), "목록과 상세의 영화 기본 정보 일치");
+    }
+
+    // 같은 배치에서 선택한 두 좌석의 상태만 바뀌고 나머지는 빈 좌석인지 확인함
+    private static void checkSeatMap(Fixture fixture, long showtime, SeatStatus status) {
+        var map = new SocketMovieClient().getSeatMap(showtime);
+        List<SeatInfo> expected = List.of(
+                new SeatInfo(fixture.a1(), "A", 1, status),
+                new SeatInfo(fixture.a2(), "A", 2, status),
+                new SeatInfo(fixture.a3(), "A", 3, SeatStatus.AVAILABLE));
+        check(map.success() && map.seats().equals(expected), "좌석 배치와 상태 일치 " + status);
+    }
+
     // 결제수단 네 가지와 심야 경계의 견적·확정 응답·저장값을 대조함
     private static void checkPaymentMethods(Fixture fixture) throws SQLException {
         String[] times = {"21:59:00", "22:00:00", "05:59:00", "06:00:00"};
@@ -106,7 +177,9 @@ public final class BookingSocketCheck {
             check(quote.success() && expected.equals(quote.quote()), "회차 요금 경계 " + times[index]);
 
             List<Long> seats = List.of(fixture.a1(), fixture.a2());
+            checkSeatMap(fixture, showtime, SeatStatus.AVAILABLE);
             SeatHoldResult held = hold(fixture.first(), showtime, seats);
+            checkSeatMap(fixture, showtime, SeatStatus.HELD);
             var request = booking(fixture.first(), showtime, held.holdId(), seats, method, total, UUID.randomUUID());
             var result = CLIENT.createBooking(request);
             check(result.success(), "모의 승인 " + method);
@@ -116,6 +189,9 @@ public final class BookingSocketCheck {
             check(bookedSeats.equals(seats), "요청한 좌석 두 개가 응답에 포함됨");
             check(bookingCount(request) == 1, "결제 요청당 예매 한 건");
             verifyStoredBooking(request, detail);
+            checkSeatMap(fixture, showtime, SeatStatus.CONFIRMED);
+            var stored = CLIENT.getMyBooking(fixture.first().sessionToken(), detail.summary().bookingNumber());
+            check(stored.success() && detail.equals(stored.booking()), "최초 확정과 재조회 상세 전체 일치 " + method);
             check(claimCount(held.holdId(), "CONFIRMED") == 2, "요청한 좌석 두 개가 확정됨");
         }
         System.out.println("PASS 결제수단 4종과 심야 할인 경계");
@@ -155,11 +231,31 @@ public final class BookingSocketCheck {
         long showtime = addShowtime(fixture, "11:00:00");
         List<Long> seats = List.of(fixture.a1(), fixture.a2());
         SeatHoldResult held = hold(fixture.first(), showtime, seats);
-        var first = booking(fixture.first(), showtime, held.holdId(), seats, PaymentMethod.CARD, 24_000, UUID.randomUUID());
-        var decliningDao = new BookingDao(new MockPaymentService(false));
-        var declined = decliningDao.createBooking(fixture.first().memberId(), first);
+        // 별도 프로세스의 서버와 세션을 공유하지 않으므로 같은 테스트 회원으로 여기서도 로그인함
+        var localAuth = new AuthService();
+        String email = fixture.first().displayName() + "@example.test";
+        var localLogin = localAuth.login(new LoginRequest(email, TEST_PASSWORD));
+        check(localLogin.success() && localLogin.memberId().equals(fixture.first().memberId()), "거절 검증용 회원 확인");
+        var first = booking(localLogin, showtime, held.holdId(), seats, PaymentMethod.CARD, 24_000, UUID.randomUUID());
+        var decliningService = new BookingService(localAuth, new MockPaymentService(false));
+
+        // 승인 거절보다 금액 검사가 먼저 실행되고 좌석은 그대로 유지되는지 확인함
+        var outdated = booking(localLogin, showtime, held.holdId(), seats, PaymentMethod.CARD, 23_000, UUID.randomUUID());
+        var changed = decliningService.createBooking(outdated);
+        check(changed.errorCode() == BookingErrorCode.PRICE_CHANGED
+                && changed.updatedQuote().totalAmount() == 24_000, "승인 전 서버 금액 재확인");
+        check(bookingCount(outdated) == 0 && claimCount(held.holdId(), "HELD") == 2, "금액 변경 뒤 임시 점유 유지");
+
+        var declined = decliningService.createBooking(first);
         check(declined.errorCode() == BookingErrorCode.PAYMENT_DECLINED, "모의 승인 거절 응답");
         check(bookingCount(first) == 0 && claimCount(held.holdId(), "HELD") == 2, "거절 뒤 예매 없음과 임시 점유 유지");
+
+        // 이미 발급한 토큰도 로그아웃 후에는 확정과 결과 조회에 쓸 수 없는지 확인함
+        localAuth.logout(localLogin.sessionToken());
+        check(decliningService.createBooking(first).errorCode() == BookingErrorCode.SESSION_EXPIRED,
+                "로그아웃 후 예매 확정 차단");
+        var attempt = decliningService.findBookingAttempt(localLogin.sessionToken(), first.requestId());
+        check(attempt.errorCode() == BookingErrorCode.SESSION_EXPIRED, "로그아웃 후 결제 결과 조회 차단");
 
         // 최초 확보 만료 시각이 승인 거절 뒤에도 유지됐는지 확인함
         String expiresSql = "SELECT expires_at FROM seat_holds WHERE hold_id = ?";
@@ -167,7 +263,7 @@ public final class BookingSocketCheck {
         check(held.expiresAt().equals(expiresAt), "원래 확보 만료 시각 유지");
         var retry = booking(fixture.first(), showtime, held.holdId(), seats, PaymentMethod.CARD, 24_000, UUID.randomUUID());
         check(CLIENT.createBooking(retry).success(), "새 요청 번호로 같은 확보 재시도");
-        System.out.println("PASS 승인 거절과 재시도");
+        System.out.println("PASS 금액 재검증, 승인 거절, 로그아웃 후 접근 차단과 재시도");
     }
 
     // 먼저 잡았던 회원의 확정·해제 요청이 뒤에 잡은 회원의 좌석을 바꾸지 않는지 검사함
