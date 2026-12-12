@@ -2,9 +2,12 @@ package cinema.server.booking;
 
 import cinema.client.transport.AuthClient;
 import cinema.client.transport.BookingClient;
+import cinema.client.transport.SocketAdminClient;
 import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketBookingClient;
 import cinema.client.transport.SocketMovieClient;
+import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.ScreeningConflict;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
 import cinema.dto.auth.SignUpRequest;
@@ -63,6 +66,7 @@ public final class BookingSocketCheck {
     private static final AudienceCounts AUDIENCE = new AudienceCounts(1, 1, 0, 0);
     private static final String TEST_PASSWORD = "s7-test-password";
     private static final AuthClient AUTH = new SocketAuthClient();
+    private static final SocketAdminClient ADMIN = new SocketAdminClient();
     private static final BookingClient CLIENT = new SocketBookingClient();
 
     // 매 실행마다 만든 테스트 회원과 상영관, 좌석 번호를 묶음
@@ -98,6 +102,7 @@ public final class BookingSocketCheck {
             checkCancellationRollback(historyFixture);
             System.out.println("PASS S09 소켓·MySQL 통합 검증");
             checkSalePeriod(createFixture("S13"));
+            checkAdminSales();
         } finally {
             server.destroy();
             boolean stopped = server.waitFor(5, TimeUnit.SECONDS);
@@ -231,6 +236,97 @@ public final class BookingSocketCheck {
         check(CLIENT.getMyBooking(token, number).success(), "종영 후 티켓 조회");
         check(CLIENT.cancelBooking(token, number).success(), "판매 종료와 기존 예매 취소 분리");
         System.out.println("PASS S13 판매 기간과 자정 경계, 확보 후 단축, 종영 후 내역·취소");
+    }
+
+    // 이번 검사에서 가입한 회원에게만 관리자 권한을 부여하고 실패해도 원래 권한으로 되돌림
+    private static void checkAdminSales() throws Exception {
+        String email = "s13-" + UUID.randomUUID() + "@example.test";
+        var account = AUTH.signUp(new SignUpRequest(email, TEST_PASSWORD, "영화 관리 검사"));
+        check(account.success(), "테스트 관리자 가입");
+        // 별도 테스트 DB에 방금 만든 회원 번호만 지정함
+        String changeRole = "UPDATE members SET member_role = ? WHERE id = ?";
+        executeUpdate(changeRole, "ADMIN", account.memberId());
+        try {
+            var admin = AUTH.loginAdmin(new LoginRequest(email, TEST_PASSWORD));
+            check(admin.success(), "테스트 관리자 로그인 " + admin.errorCode());
+            try {
+                checkConfirmedTickets(admin.sessionToken(), createFixture("S13-sale"));
+            } finally {
+                AUTH.logout(admin.sessionToken());
+            }
+        } finally {
+            executeUpdate(changeRole, "CUSTOMER", account.memberId());
+        }
+    }
+
+    // 관리자 소켓으로 기간을 변경하고 고객이 볼 수 있는 마지막 심야 회차와 다음 날 회차를 대조함
+    private static void checkConfirmedTickets(String token, Fixture fixture) throws SQLException {
+        long movie = fixture.movieId();
+        var movies = new SocketMovieClient();
+        // DB 기준 오늘을 한 번만 읽어 두 회차의 날짜를 정함
+        LocalDate lastDay = readValue("SELECT CURRENT_DATE", LocalDate.class).plusDays(1);
+        LocalDate nextDay = lastDay.plusDays(1);
+        // 120분짜리 영화가 익일 01시에 끝나고 한 시간 뒤 다음 회차가 시작하도록 배치함
+        String add = "INSERT INTO screenings (movie_id, auditorium_id, starts_at) VALUES (?, ?, ?)";
+        long last = insert(add, movie, fixture.auditoriumId(), lastDay.atTime(23, 0));
+        long later = insert(add, movie, fixture.auditoriumId(), nextDay.atTime(2, 0));
+        check(ADMIN.updateEndDate(token, movie, lastDay).success(), "마지막 상영일 지정");
+        var midnight = movies.listShowtimes(new ShowtimeQuery(movie, lastDay, TimeBand.ALL));
+        check(midnight.success() && midnight.showtimes().size() == 1, "종영일 심야 회차 유지");
+        check(midnight.showtimes().getFirst().endsAt().equals(nextDay.atTime(1, 0)), "익일 01시 종료");
+        var query = new ShowtimeQuery(movie, nextDay, TimeBand.ALL);
+        var hidden = movies.listShowtimes(query);
+        check(hidden.success() && hidden.showtimes().isEmpty(), "익일 시작 회차 제외");
+        check(ADMIN.updateEndDate(token, movie, nextDay).success(), "종영일 연장");
+        var opened = movies.listShowtimes(query);
+        check(opened.success() && opened.showtimes().size() == 1, "연장한 날짜의 회차 조회");
+        check(movies.getSeatMap(later).success(), "연장 후 좌석 조회");
+
+        checkTwoBookings(token, fixture, later, nextDay);
+        check(movies.getSeatMap(later).errorCode() == SeatMapErrorCode.SHOWTIME_NOT_FOUND, "단축 후 좌석 제외");
+
+        // 확정 전의 좌석 확보는 판매 종료를 막지 않으며 이후 결제 요청은 거절해야 함
+        var seats = List.of(fixture.a1(), fixture.a2());
+        var held = hold(fixture.first(), last, seats);
+        var request = booking(fixture.first(), last, held.holdId(), seats,
+                PaymentMethod.CARD, 21_600, UUID.randomUUID());
+        check(ADMIN.retireMovie(token, movie).success(), "임시 확보만 있으면 즉시 종영 허용");
+        check(CLIENT.createBooking(request).errorCode() == BookingErrorCode.SHOWTIME_NOT_FOUND, "종영 후 결제 거절");
+        check(bookingCount(request) == 0, "종영 후 예매 미생성");
+        System.out.println("PASS S13 종영일 연장·단축, 확정 예매 두 건의 충돌·취소와 임시 확보 후 종영");
+    }
+
+    // 같은 회차의 확정 예매가 두 건이어도 한 회차만 표시하고 마지막 표까지 취소해야 단축을 허용함
+    private static void checkTwoBookings(String token, Fixture fixture, long later, LocalDate nextDay)
+            throws SQLException {
+        long movie = fixture.movieId();
+        LocalDate lastDay = nextDay.minusDays(1);
+        // 테스트 상영관에 네 번째 좌석을 추가해 두 회원이 각각 두 좌석을 결제할 수 있게 함
+        long a4 = insert("INSERT INTO seats (auditorium_id, seat_row, seat_number) VALUES (?, 'A', 4)",
+                fixture.auditoriumId());
+        var first = bookForHistory(fixture.first(), later, List.of(fixture.a1(), fixture.a2()));
+        var second = bookForHistory(fixture.second(), later, List.of(fixture.a3(), a4));
+        // 고객이 실제로 예매한 관의 이름과 거절 응답의 관 이름을 비교함
+        String hall = readValue("SELECT name FROM auditoriums WHERE auditorium_id = ?", String.class,
+                fixture.auditoriumId());
+        var expected = new ScreeningConflict(later, nextDay.atTime(2, 0), hall);
+        var shortened = ADMIN.updateEndDate(token, movie, lastDay);
+        check(shortened.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS, "확정 예매가 있으면 단축 거절");
+        check(shortened.conflicts().equals(List.of(expected)), "차단 회차 번호·시각·상영관 중복 없이 반환");
+        // 저장을 거절한 뒤에도 이전 종영일이 남아 있는지 확인함
+        String dateSql = "SELECT end_date FROM movies WHERE id = ?";
+        check(nextDay.equals(readValue(dateSql, LocalDate.class, movie)), "거절 후 기존 종영일 보존");
+
+        String firstNumber = first.detail().summary().bookingNumber();
+        String secondNumber = second.detail().summary().bookingNumber();
+        check(CLIENT.cancelBooking(fixture.first().sessionToken(), firstNumber).success(), "첫 번째 표 취소");
+        var blocked = ADMIN.retireMovie(token, movie);
+        check(blocked.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS
+                && blocked.conflicts().equals(List.of(expected)), "한 건만 남아도 즉시 종영 거절");
+        check(CLIENT.cancelBooking(fixture.second().sessionToken(), secondNumber).success(), "두 번째 표 취소");
+        check(ADMIN.updateEndDate(token, movie, lastDay).success(), "마지막 표 취소 후 단축 허용");
+        check(savedBookingStatus(firstNumber) == BookingStatus.CANCELLED
+                && savedBookingStatus(secondNumber) == BookingStatus.CANCELLED, "두 건의 취소 내역 유지");
     }
 
     // 같은 배치에서 선택한 두 좌석의 상태만 바뀌고 나머지는 빈 좌석인지 확인함
@@ -613,11 +709,11 @@ public final class BookingSocketCheck {
     // 현황에 확인할 예매를 실제 소켓으로 결제하고 확정 응답을 반환함
     private static HistoryBooking bookForHistory(LoginResult user, long showtime, List<Long> seats) {
         SeatHoldResult held = hold(user, showtime, seats);
-        // S09 검증용 회차는 22시 이후에 시작하므로 두 명의 10% 할인 금액을 사용함
+        // 예매 내역과 종영 검사에는 심야 회차를 사용하므로 두 명의 10% 할인 금액을 사용함
         CreateBookingRequest request = booking(user, showtime, held.holdId(), seats,
                 PaymentMethod.KAKAO_PAY, 21_600, UUID.randomUUID());
         var result = CLIENT.createBooking(request);
-        check(result.success(), "S09 검증 예매 확정, 오류 " + result.errorCode());
+        check(result.success(), "심야 회차 검증 예매 확정, 오류 " + result.errorCode());
         return new HistoryBooking(request, result.booking());
     }
 
