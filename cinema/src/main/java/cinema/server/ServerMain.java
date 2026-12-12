@@ -9,6 +9,7 @@ import cinema.server.booking.BookingRequestHandler;
 import cinema.server.booking.QuoteRequestHandler;
 import cinema.server.booking.SeatHoldRequestHandler;
 import cinema.server.movie.MovieRequestHandler;
+import cinema.server.movie.MovieService;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -43,7 +44,9 @@ public final class ServerMain {
         // 로그인·좌석 확보·예매가 같은 인증 세션을 조회하도록 서비스를 공유함.
         AuthService authService = new AuthService();
         AuthRequestHandler authHandler = new AuthRequestHandler(authService);
-        MovieRequestHandler movieHandler = new MovieRequestHandler();
+        // 모든 요청이 같은 영화 상세 캐시를 사용하도록 서버 시작 시 한 번만 생성함
+        MovieService movieService = new MovieService();
+        MovieRequestHandler movieHandler = new MovieRequestHandler(movieService);
         QuoteRequestHandler quoteHandler = new QuoteRequestHandler();
         SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(authService);
         BookingRequestHandler bookingHandler = new BookingRequestHandler(authService);
