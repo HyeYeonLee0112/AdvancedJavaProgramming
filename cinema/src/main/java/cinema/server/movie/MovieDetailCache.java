@@ -48,6 +48,13 @@ final class MovieDetailCache {
         this.ttlNanos = ttl.toNanos();
     }
 
+    // 해당 영화의 기존 작업만 분리해 다음 요청부터 변경된 내용을 새로 조회하게 함
+    void invalidate(long id) {
+        synchronized (entries) {
+            entries.remove(id);
+        }
+    }
+
     // 영화 ID에 해당하는 상세를 반환함. 기존 조회가 진행 중이면 그 결과를 기다림.
     Optional<MovieDetail> get(long id) throws SQLException {
         Entry entry;
