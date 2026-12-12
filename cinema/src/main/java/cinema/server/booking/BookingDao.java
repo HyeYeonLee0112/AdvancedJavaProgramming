@@ -1,10 +1,7 @@
 package cinema.server.booking;
 
 import cinema.dto.booking.AudienceCounts;
-import cinema.dto.booking.BookingDetail;
-import cinema.dto.booking.BookingDetail.BookedSeat;
 import cinema.dto.booking.BookingDetail.BookingStatus;
-import cinema.dto.booking.BookingDetail.BookingSummary;
 import cinema.dto.booking.CreateBookingRequest;
 import cinema.dto.booking.PaymentMethod;
 import cinema.dto.booking.PriceQuote;
@@ -41,23 +38,26 @@ final class BookingDao {
             String title, String rating, int runtimeMinutes, String auditoriumName, LocalDateTime now
     ) {}
 
-    // 예매의 변경에 필요한 저장 번호와 최초 확보 번호, 예매 상세를 보관함
-    record SavedBooking(long bookingId, long holdId, BookingDetail detail) {}
+    // 확보한 좌석과 예매 당시 저장한 좌석의 번호와 이름을 담음
+    record SeatRow(long seatId, String seatName) {}
 
-    // 좌석을 묶기 전에 목록과 상세에서 사용하는 예매의 공통 정보를 읽음
-    private record BookingHeader(
+    // 목록과 상세 쿼리에서 공통으로 읽는 관람 정보와 예매 상태를 보관함
+    record BookingHeader(
             String bookingNumber, long showtimeId, String title, String auditoriumName,
             LocalDateTime startsAt, AudienceCounts audience, LocalDateTime bookedAt, BookingStatus status
-    ) {
-        // 예매 당시 좌석을 붙여 응답에 사용할 관람 요약을 생성함
-        BookingSummary withSeats(List<BookedSeat> seats) {
-            return new BookingSummary(bookingNumber, showtimeId, title, auditoriumName, startsAt,
-                    audience, seats, bookedAt, status);
-        }
-    }
+    ) {}
+
+    // 한 예매에 속한 좌석을 상영관 배치 순서대로 묶어 전달함
+    record BookingRow(BookingHeader header, List<SeatRow> seats) {}
+
+    // 예매 변경에 필요한 내부 번호와 예매 당시 저장된 결제 금액을 함께 전달함
+    record SavedBooking(
+            long bookingId, long holdId, BookingRow booking, String rating, int runtimeMinutes,
+            PaymentMethod paymentMethod, PriceQuote price
+    ) {}
 
     // 세션에서 확인한 회원의 예매를 좌석과 함께 최신순으로 조회함
-    static List<BookingSummary> listMyBookings(Connection connection, long memberId) throws SQLException {
+    static List<BookingRow> listMyBookings(Connection connection, long memberId) throws SQLException {
         // 같은 예매의 좌석 행을 연속으로 읽을 수 있도록 예매 순서와 좌석 순서를 지정함
         String sql = """
                 SELECT b.booking_id, b.booking_no, b.screening_id, b.general_count, b.youth_count,
@@ -143,19 +143,19 @@ final class BookingDao {
         }
     }
 
-    // 정렬된 조회 행에서 같은 예매의 좌석을 모아 한 건의 요약으로 반환함
-    private static List<BookingSummary> readBookingHistory(ResultSet rows) throws SQLException {
-        List<BookingSummary> bookings = new ArrayList<>();
+    // 정렬된 조회 행에서 같은 예매의 좌석을 모아 예매별로 반환함
+    private static List<BookingRow> readBookingHistory(ResultSet rows) throws SQLException {
+        List<BookingRow> bookings = new ArrayList<>();
         boolean hasRow = rows.next();
         while (hasRow) {
             long bookingId = rows.getLong("booking_id");
             BookingHeader header = readBookingHeader(rows);
-            List<BookedSeat> seats = new ArrayList<>();
+            List<SeatRow> seats = new ArrayList<>();
             do {
-                seats.add(new BookedSeat(rows.getLong("seat_id"), rows.getString("seat_name")));
+                seats.add(new SeatRow(rows.getLong("seat_id"), rows.getString("seat_name")));
                 hasRow = rows.next();
             } while (hasRow && rows.getLong("booking_id") == bookingId);
-            bookings.add(header.withSeats(seats));
+            bookings.add(new BookingRow(header, seats));
         }
         return bookings;
     }
@@ -188,14 +188,13 @@ final class BookingDao {
                     return null;
                 }
 
-                List<BookedSeat> seats = findBookedSeats(connection, rows.getLong("booking_id"));
-                BookingSummary summary = readBookingHeader(rows).withSeats(seats);
+                List<SeatRow> seats = findBookedSeats(connection, rows.getLong("booking_id"));
+                var booking = new BookingRow(readBookingHeader(rows), seats);
                 var price = new PriceQuote(rows.getInt("unit_price"), rows.getInt("base_amount"),
                         rows.getInt("discount_amount"), rows.getInt("total_amount"), rows.getInt("discount_rate"));
                 PaymentMethod method = PaymentMethod.valueOf(rows.getString("payment_method"));
-                var detail = new BookingDetail(summary, rows.getString("rating"), rows.getInt("runtime_minutes"),
-                        method, price);
-                return new SavedBooking(rows.getLong("booking_id"), rows.getLong("hold_id"), detail);
+                return new SavedBooking(rows.getLong("booking_id"), rows.getLong("hold_id"), booking,
+                        rows.getString("rating"), rows.getInt("runtime_minutes"), method, price);
             }
         }
     }
@@ -211,7 +210,7 @@ final class BookingDao {
     }
 
     // 최초 응답과 같은 좌석 배치 순서로 예매 당시 좌석 이름을 읽음
-    private static List<BookedSeat> findBookedSeats(Connection connection, long bookingId) throws SQLException {
+    private static List<SeatRow> findBookedSeats(Connection connection, long bookingId) throws SQLException {
         // 현재 점유 상태에 상관없이 예매에 연결된 좌석과 저장된 좌석명을 조회함
         String sql = """
                 SELECT bs.seat_id, bs.seat_name
@@ -224,9 +223,9 @@ final class BookingDao {
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, bookingId);
             try (var rows = statement.executeQuery()) {
-                List<BookedSeat> seats = new ArrayList<>();
+                List<SeatRow> seats = new ArrayList<>();
                 while (rows.next()) {
-                    seats.add(new BookedSeat(rows.getLong("seat_id"), rows.getString("seat_name")));
+                    seats.add(new SeatRow(rows.getLong("seat_id"), rows.getString("seat_name")));
                 }
                 return seats;
             }
@@ -258,7 +257,7 @@ final class BookingDao {
     }
 
     // 회차·상영관·확보 번호가 맞고 아직 확보 중인 좌석의 표시 이름을 읽음
-    static List<BookedSeat> findHeldSeats(
+    static List<SeatRow> findHeldSeats(
             Connection connection, CreateBookingRequest request, long auditoriumId, LocalDateTime now
     ) throws SQLException {
         // 요청 좌석 중 지정된 확보 번호로 아직 점유 중인 좌석만 조회함
@@ -281,10 +280,10 @@ final class BookingDao {
             statement.setObject(4, now);
             SeatSql.bindSeatIds(statement, 5, request.seatIds());
             try (var rows = statement.executeQuery()) {
-                List<BookedSeat> seats = new ArrayList<>();
+                List<SeatRow> seats = new ArrayList<>();
                 while (rows.next()) {
                     String seatName = rows.getString("seat_row") + rows.getInt("seat_number");
-                    seats.add(new BookedSeat(rows.getLong("seat_id"), seatName));
+                    seats.add(new SeatRow(rows.getLong("seat_id"), seatName));
                 }
                 return seats;
             }
@@ -331,7 +330,7 @@ final class BookingDao {
     }
 
     // 예매 당시의 좌석 이름을 예매에 연결해 저장함
-    static void insertSeats(Connection connection, long bookingId, List<BookedSeat> seats) throws SQLException {
+    static void insertSeats(Connection connection, long bookingId, List<SeatRow> seats) throws SQLException {
         // 좌석 배치가 달라져도 티켓에 예매 당시 이름을 표시하도록 기록함
         String sql = """
                 INSERT INTO booking_seats (booking_id, seat_id, seat_name)
@@ -339,7 +338,7 @@ final class BookingDao {
                 """;
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, bookingId);
-            for (BookedSeat seat : seats) {
+            for (SeatRow seat : seats) {
                 statement.setLong(2, seat.seatId());
                 statement.setString(3, seat.seatName());
                 statement.addBatch();

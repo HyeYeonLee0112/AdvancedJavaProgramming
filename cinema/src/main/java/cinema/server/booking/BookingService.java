@@ -13,7 +13,10 @@ import cinema.dto.booking.CreateBookingResult;
 import cinema.dto.booking.MyBookingsResult;
 import cinema.dto.booking.PriceQuote;
 import cinema.server.auth.AuthService;
+import cinema.server.booking.BookingDao.BookingHeader;
+import cinema.server.booking.BookingDao.BookingRow;
 import cinema.server.booking.BookingDao.SavedBooking;
+import cinema.server.booking.BookingDao.SeatRow;
 import cinema.server.booking.BookingDao.ShowtimeDetails;
 import cinema.server.db.DbConnection;
 import java.sql.Connection;
@@ -99,7 +102,7 @@ final class BookingService {
             if (requestChanged) {
                 return CreateBookingResult.failure(BookingErrorCode.INVALID_INPUT);
             }
-            return CreateBookingResult.success(saved.detail());
+            return CreateBookingResult.success(toDetail(saved));
         }
 
         SeatHoldDao.Screening screening = SeatHoldDao.lockScreening(connection, request.showtimeId());
@@ -134,8 +137,8 @@ final class BookingService {
             return CreateBookingResult.failure(BookingErrorCode.INVALID_INPUT);
         }
 
-        List<BookedSeat> seats = BookingDao.findHeldSeats(connection, request, screening.auditoriumId(), now);
-        List<Long> heldSeatIds = seats.stream().map(BookedSeat::seatId).toList();
+        List<SeatRow> seats = BookingDao.findHeldSeats(connection, request, screening.auditoriumId(), now);
+        List<Long> heldSeatIds = seats.stream().map(SeatRow::seatId).toList();
 
         // 요청 좌석 중 본인의 holdId로 확정할 수 없는 좌석을 충돌로 분류함
         // 해당 좌석의 유효한 임시 점유가 없거나 다른 holdId에 속하는 경우를 포함함
@@ -173,22 +176,41 @@ final class BookingService {
             return CreateBookingResult.seatConflict(request.seatIds());
         }
 
-        var summary = new BookingSummary(bookingNumber, request.showtimeId(), showtime.title(),
-                showtime.auditoriumName(), screening.startsAt(), request.audience(), seats, now, BookingStatus.ACTIVE);
-        return CreateBookingResult.success(
-                new BookingDetail(summary, showtime.rating(), showtime.runtimeMinutes(), request.paymentMethod(), price));
+        // 방금 저장한 값으로 재조회 없이 예매 내역과 같은 형식의 상세를 생성함
+        var header = new BookingHeader(bookingNumber, request.showtimeId(), showtime.title(),
+                showtime.auditoriumName(), screening.startsAt(), request.audience(), now, BookingStatus.ACTIVE);
+        var confirmed = new SavedBooking(bookingId, request.holdId(), new BookingRow(header, seats),
+                showtime.rating(), showtime.runtimeMinutes(), request.paymentMethod(), price);
+        return CreateBookingResult.success(toDetail(confirmed));
+    }
+
+    // 최초 확정·재요청·상세 조회·취소 모두 예매 당시의 금액과 결제수단을 그대로 전달함
+    private static BookingDetail toDetail(SavedBooking saved) {
+        return new BookingDetail(toSummary(saved.booking()), saved.rating(), saved.runtimeMinutes(),
+                saved.paymentMethod(), saved.price());
+    }
+
+    // 목록과 상세에서 같은 예매번호와 좌석 표시 순서를 사용함
+    private static BookingSummary toSummary(BookingRow booking) {
+        BookingHeader header = booking.header();
+        List<BookedSeat> seats = new ArrayList<>();
+        for (SeatRow seat : booking.seats()) {
+            seats.add(new BookedSeat(seat.seatId(), seat.seatName()));
+        }
+        return new BookingSummary(header.bookingNumber(), header.showtimeId(), header.title(),
+                header.auditoriumName(), header.startsAt(), header.audience(), seats, header.bookedAt(), header.status());
     }
 
     // 같은 요청 번호로 다른 내용이 들어오면 새 결제로 처리되지 않도록 저장값과 비교함
     private static boolean matchesSavedRequest(SavedBooking saved, CreateBookingRequest request) {
-        BookingDetail detail = saved.detail();
-        BookingSummary summary = detail.summary();
-        boolean sameHoldAndShowtime = saved.holdId() == request.holdId() && summary.showtimeId() == request.showtimeId();
-        boolean sameAudience = summary.audience().equals(request.audience());
-        List<Long> bookedSeatIds = summary.seats().stream().map(BookedSeat::seatId).toList();
+        BookingRow booking = saved.booking();
+        BookingHeader header = booking.header();
+        boolean sameHoldAndShowtime = saved.holdId() == request.holdId() && header.showtimeId() == request.showtimeId();
+        boolean sameAudience = header.audience().equals(request.audience());
+        List<Long> bookedSeatIds = booking.seats().stream().map(SeatRow::seatId).toList();
         boolean sameSeats = SeatHoldDao.seatKey(bookedSeatIds).equals(SeatHoldDao.seatKey(request.seatIds()));
-        boolean sameMethod = detail.paymentMethod() == request.paymentMethod();
-        boolean sameAmount = detail.priceQuote().totalAmount() == request.expectedTotalAmount();
+        boolean sameMethod = saved.paymentMethod() == request.paymentMethod();
+        boolean sameAmount = saved.price().totalAmount() == request.expectedTotalAmount();
         return sameHoldAndShowtime && sameAudience && sameSeats && sameMethod && sameAmount;
     }
 
@@ -210,7 +232,7 @@ final class BookingService {
             if (notConfirmed) {
                 return BookingAttemptResult.notConfirmed();
             }
-            return BookingAttemptResult.confirmed(saved.detail());
+            return BookingAttemptResult.confirmed(toDetail(saved));
         } catch (SQLException | IllegalStateException error) {
             System.err.println("결제 요청 결과를 조회하지 못했습니다.");
             return BookingAttemptResult.failure(BookingErrorCode.SERVER_ERROR);
@@ -225,7 +247,10 @@ final class BookingService {
             return MyBookingsResult.failure(BookingErrorCode.SESSION_EXPIRED);
         }
         try (Connection connection = DbConnection.open()) {
-            List<BookingSummary> bookings = BookingDao.listMyBookings(connection, member.orElseThrow());
+            List<BookingSummary> bookings = new ArrayList<>();
+            for (BookingRow booking : BookingDao.listMyBookings(connection, member.orElseThrow())) {
+                bookings.add(toSummary(booking));
+            }
             return MyBookingsResult.success(bookings);
         } catch (SQLException | IllegalStateException error) {
             System.err.println("예매 목록을 조회하지 못했습니다.");
@@ -251,7 +276,7 @@ final class BookingService {
             if (notFound) {
                 return BookingDetailResult.failure(BookingErrorCode.BOOKING_NOT_FOUND);
             }
-            return BookingDetailResult.success(saved.detail());
+            return BookingDetailResult.success(toDetail(saved));
         } catch (SQLException | IllegalStateException error) {
             System.err.println("예매 상세를 조회하지 못했습니다.");
             return BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
@@ -320,15 +345,15 @@ final class BookingService {
             return CancelBookingResult.failure(BookingErrorCode.BOOKING_NOT_FOUND);
         }
 
-        BookingSummary summary = saved.detail().summary();
-        boolean alreadyCancelled = summary.status() == BookingStatus.CANCELLED;
+        BookingRow booking = saved.booking();
+        boolean alreadyCancelled = booking.header().status() == BookingStatus.CANCELLED;
         if (alreadyCancelled) {
             // 이전 취소 응답이 끊겨 재요청해도 기존 취소 내역을 반환함
-            return CancelBookingResult.success(saved.detail());
+            return CancelBookingResult.success(toDetail(saved));
         }
 
         // 활성 예매 한 건과 그 예매에 기록된 모든 좌석이 같이 바뀌는지 확인함
-        int bookedSeatCount = summary.seats().size();
+        int bookedSeatCount = booking.seats().size();
         boolean missingBookedSeats = bookedSeatCount == 0;
         if (missingBookedSeats) {
             return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
@@ -352,7 +377,7 @@ final class BookingService {
         if (missingCancelledBooking) {
             return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
         }
-        return CancelBookingResult.success(cancelled.detail());
+        return CancelBookingResult.success(toDetail(cancelled));
     }
 
     // 상세 조회와 취소에 사용하는 예매번호가 저장 형식에 맞는 기본 길이를 갖는지 검사함
