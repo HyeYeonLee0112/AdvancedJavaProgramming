@@ -511,9 +511,14 @@ public class ClientMain extends JFrame {
                 logoutAdmin
         );
 
+        AdminScreeningSchedule adminScreeningSchedule = new AdminScreeningSchedule(
+                targetTab -> showPage(targetTab),
+                logoutAdmin
+        );
+
         contentPanel.add(adminLoginPanel, "ADMIN_AUTH");
         contentPanel.add(adminManageMovies, "ADMIN_HOME");
-        contentPanel.add(createPlaceholderPanel("상영 편성 화면 (추후 구현)"), "ADMIN_SCHEDULE");
+        contentPanel.add(adminScreeningSchedule, "ADMIN_SCHEDULE");
         contentPanel.add(createPlaceholderPanel("예매 현황 화면 (추후 구현)"), "ADMIN_STATUS");
         contentPanel.add(createPlaceholderPanel("통계 화면 (추후 구현)"), "ADMIN_STATS");
         contentPanel.add(homePanel, "HOME");

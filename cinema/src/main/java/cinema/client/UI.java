@@ -39,18 +39,23 @@ public class UI {
 	public static final Color COLOR_OCCUPIED_SEAT_FG = new Color(115, 125, 142); // 예매된 좌석 번호 색
 	public static final Color COLOR_SCREEN_BAR_BG = new Color(60, 78, 105); // 예매 창 스크린 색
     
-    public static final String FONT = "Malgun Gothic";
-    public static final Font FONT_TITLE = new Font(FONT, Font.BOLD, 20);
-    public static final Font FONT_BANNER_TITLE = new Font(FONT, Font.BOLD, 34);
-    public static final Font FONT_SUBTITLE = new Font(FONT, Font.BOLD, 15);
-    public static final Font FONT_BODY = new Font(FONT, Font.PLAIN, 12);
-    
     public static final Color COLOR_BADGE_SHOWING_BG = new Color(220, 245, 231); // 상영 중 배지 배경색
 	public static final Color COLOR_BADGE_SHOWING_FG = new Color(22, 128, 72); // 상영 중 배지 글씨색
 	public static final Color COLOR_BADGE_UPCOMING_BG = new Color(224, 238, 255); // 개봉 예정 배지 배경색
 	public static final Color COLOR_BADGE_UPCOMING_FG = new Color(29, 98, 201); // 개봉 예정 배지 글씨색
 	public static final Color COLOR_BADGE_ENDED_BG = new Color(233, 236, 242); // 종영/판매 중지 배지 배경색
 	public static final Color COLOR_BADGE_ENDED_FG = new Color(95, 105, 120); // 종영/판매 중지 배지 글씨색
+	
+	public static final Color COLOR_SCHEDULE_BLOCK_BG = new Color(254, 242, 244); // 상영 시간표 회차 블록/활성 토글 배경색
+	public static final Color COLOR_SCHEDULE_BLOCK_BORDER = new Color(243, 196, 204); // 상영 시간표 회차 블록/활성 토글 테두리색
+	public static final Color COLOR_TABLE_HEADER_BG = new Color(243, 245, 248); // 관리자 시간표 테이블 헤더 배경색
+	public static final Color COLOR_READONLY_BG = new Color(241, 243, 246); // 읽기 전용 입력/종료 시각 박스 배경색
+    
+    public static final String FONT = "Malgun Gothic";
+    public static final Font FONT_TITLE = new Font(FONT, Font.BOLD, 20);
+    public static final Font FONT_BANNER_TITLE = new Font(FONT, Font.BOLD, 34);
+    public static final Font FONT_SUBTITLE = new Font(FONT, Font.BOLD, 15);
+    public static final Font FONT_BODY = new Font(FONT, Font.PLAIN, 12);
     
     // 버튼 추가
     static public void addButton(JPanel panel, JButton button) {
