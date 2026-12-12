@@ -8,7 +8,7 @@ import cinema.dto.booking.SeatHoldResult;
 import cinema.server.auth.AuthService;
 import cinema.server.booking.SeatHoldDao.Hold;
 import cinema.server.booking.SeatHoldDao.Screening;
-import cinema.server.db.DbConnection;
+import cinema.server.db.TransactionManager;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -39,32 +39,18 @@ final class SeatHoldService {
         if (sessionMissing) {
             return SeatHoldResult.failure(SeatHoldErrorCode.SESSION_EXPIRED);
         }
-        try {
-            return hold(member.orElseThrow(), request);
+
+        long memberId = member.orElseThrow();
+        try (TransactionManager transaction = TransactionManager.begin()) {
+            Connection connection = transaction.connection();
+            SeatHoldResult result = holdWithinTransaction(connection, memberId, request);
+
+            boolean held = result.success();
+            transaction.finish(held);
+            return result;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("좌석 임시 확보를 저장하지 못했습니다.");
             return SeatHoldResult.failure(SeatHoldErrorCode.SERVER_ERROR);
-        }
-    }
-
-    // 확보 기록과 좌석 점유를 하나의 트랜잭션으로 저장하고 실패하면 함께 복구함
-    private SeatHoldResult hold(long memberId, SeatHoldRequest request) throws SQLException {
-        try (Connection connection = DbConnection.open()) {
-            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            connection.setAutoCommit(false);
-            try {
-                SeatHoldResult result = holdWithinTransaction(connection, memberId, request);
-                boolean held = result.success();
-                if (held) {
-                    connection.commit();
-                } else {
-                    connection.rollback();
-                }
-                return result;
-            } catch (SQLException | RuntimeException error) {
-                DbConnection.rollbackAfterFailure(connection, error);
-                throw error;
-            }
         }
     }
 
@@ -147,32 +133,19 @@ final class SeatHoldService {
         if (sessionMissing) {
             return Optional.of(BookingErrorCode.SESSION_EXPIRED);
         }
-        try {
-            return release(member.orElseThrow(), request.holdId());
+
+        long memberId = member.orElseThrow();
+        try (TransactionManager transaction = TransactionManager.begin()) {
+            Connection connection = transaction.connection();
+            Optional<BookingErrorCode> errorCode = releaseWithinTransaction(connection, memberId, request.holdId());
+
+            // 좌석 해제는 오류 코드가 없는 경우에만 변경을 확정함
+            boolean released = errorCode.isEmpty();
+            transaction.finish(released);
+            return errorCode;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("좌석 임시 확보를 해제하지 못했습니다.");
             return Optional.of(BookingErrorCode.SERVER_ERROR);
-        }
-    }
-
-    // 소유한 임시 확보만 해제하고 이미 해제된 요청은 성공으로 처리함
-    private Optional<BookingErrorCode> release(long memberId, long holdId) throws SQLException {
-        try (Connection connection = DbConnection.open()) {
-            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            connection.setAutoCommit(false);
-            try {
-                Optional<BookingErrorCode> error = releaseWithinTransaction(connection, memberId, holdId);
-                boolean released = error.isEmpty();
-                if (released) {
-                    connection.commit();
-                } else {
-                    connection.rollback();
-                }
-                return error;
-            } catch (SQLException | RuntimeException error) {
-                DbConnection.rollbackAfterFailure(connection, error);
-                throw error;
-            }
         }
     }
 
