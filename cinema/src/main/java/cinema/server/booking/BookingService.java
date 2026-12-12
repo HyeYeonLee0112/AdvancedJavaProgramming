@@ -19,6 +19,7 @@ import cinema.server.booking.BookingDao.SavedBooking;
 import cinema.server.booking.BookingDao.SeatRow;
 import cinema.server.booking.BookingDao.ShowtimeDetails;
 import cinema.server.db.DbConnection;
+import cinema.server.db.TransactionManager;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -63,22 +64,14 @@ final class BookingService {
             return CreateBookingResult.failure(BookingErrorCode.INVALID_INPUT);
         }
 
-        try (Connection connection = DbConnection.open()) {
-            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            connection.setAutoCommit(false);
-            try {
-                CreateBookingResult result = createWithinTransaction(connection, member.orElseThrow(), request);
-                boolean saved = result.success();
-                if (saved) {
-                    connection.commit();
-                } else {
-                    connection.rollback();
-                }
-                return result;
-            } catch (SQLException | RuntimeException error) {
-                DbConnection.rollbackAfterFailure(connection, error);
-                throw error;
-            }
+        long memberId = member.orElseThrow();
+        try (TransactionManager transaction = TransactionManager.begin()) {
+            Connection connection = transaction.connection();
+            CreateBookingResult result = createWithinTransaction(connection, memberId, request);
+
+            boolean confirmed = result.success();
+            transaction.finish(confirmed);
+            return result;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("예매를 확정하지 못했습니다.");
             return CreateBookingResult.failure(BookingErrorCode.SERVER_ERROR);
@@ -295,22 +288,14 @@ final class BookingService {
             return CancelBookingResult.failure(BookingErrorCode.INVALID_INPUT);
         }
 
-        try (Connection connection = DbConnection.open()) {
-            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            connection.setAutoCommit(false);
-            try {
-                CancelBookingResult result = cancelWithinTransaction(connection, member.orElseThrow(), bookingNumber);
-                boolean cancelled = result.success();
-                if (cancelled) {
-                    connection.commit();
-                } else {
-                    connection.rollback();
-                }
-                return result;
-            } catch (SQLException | RuntimeException error) {
-                DbConnection.rollbackAfterFailure(connection, error);
-                throw error;
-            }
+        long memberId = member.orElseThrow();
+        try (TransactionManager transaction = TransactionManager.begin()) {
+            Connection connection = transaction.connection();
+            CancelBookingResult result = cancelWithinTransaction(connection, memberId, bookingNumber);
+
+            boolean cancelled = result.success();
+            transaction.finish(cancelled);
+            return result;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("예매를 취소하지 못했습니다.");
             return CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
