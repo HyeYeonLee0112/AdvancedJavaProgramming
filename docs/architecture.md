@@ -49,9 +49,9 @@ cinema/
 
 ## 서버의 계층별 책임
 
-서버는 기존 인증 기능의 `AuthRequestHandler → AuthService → MemberDao` 흐름을 기준으로 정리합니다. 기능별 패키지는 유지합니다. 아래 표의 **목표** 열은 앞으로 옮길 책임이며, 이미 구현된 클래스는 현재 열에 표시했습니다.
+기존 인증 기능의 `AuthRequestHandler → AuthService → MemberDao` 흐름을 기준으로 영화 조회·견적·좌석 확보·예매에도 [서비스 계층 분리 결정(ADR 0004)](server/decisions/0004-service-layer.md)을 적용했습니다. 아래 표는 분리 전 상태와 당시 목표를 비교합니다. 현재 구현 기준은 [서버 설계 지침](server/architecture-guidelines.md)에서 확인합니다.
 
-| 기능 | 현재 호출 흐름 · S01~S12, `9bbb273` 기준 | 목표 호출 흐름 |
+| 기능 | 분리 전 호출 흐름 · S01~S12, `9bbb273` 기준 | 당시 목표 호출 흐름 |
 | --- | --- | --- |
 | 가입·로그인·관리자 인증·로그아웃 | `AuthRequestHandler → AuthService → MemberDao / SessionStore` | 기존 흐름 유지. 같은 서버에서 하나의 `AuthService` 공유 |
 | 영화 목록·상세·회차·좌석 조회 | `MovieRequestHandler`가 상세 캐시와 `MovieDao`, `ShowtimeDao`, `SeatMapDao`를 직접 사용 | `MovieRequestHandler → MovieService → 기존 조회 DAO`. 상세 캐시는 서비스가 관리 |
