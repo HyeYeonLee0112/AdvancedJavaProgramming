@@ -22,6 +22,8 @@ import cinema.dto.booking.ReleaseSeatHoldRequest;
 import cinema.dto.booking.SeatHoldErrorCode;
 import cinema.dto.booking.SeatHoldRequest;
 import cinema.dto.booking.SeatHoldResult;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatStatus;
 import cinema.protocol.BookingProtocol;
 import cinema.server.ServerMain;
 import cinema.server.auth.AuthService;
@@ -128,6 +130,16 @@ public final class BookingSocketCheck {
         check(list.movies().contains(detail.movie().summary()), "목록과 상세의 영화 기본 정보 일치");
     }
 
+    // 같은 배치에서 선택한 두 좌석의 상태만 바뀌고 나머지는 빈 좌석인지 확인함
+    private static void checkSeatMap(Fixture fixture, long showtime, SeatStatus status) {
+        var map = new SocketMovieClient().getSeatMap(showtime);
+        List<SeatInfo> expected = List.of(
+                new SeatInfo(fixture.a1(), "A", 1, status),
+                new SeatInfo(fixture.a2(), "A", 2, status),
+                new SeatInfo(fixture.a3(), "A", 3, SeatStatus.AVAILABLE));
+        check(map.success() && map.seats().equals(expected), "좌석 배치와 상태 일치 " + status);
+    }
+
     // 결제수단 네 가지와 심야 경계의 견적·확정 응답·저장값을 대조함
     private static void checkPaymentMethods(Fixture fixture) throws SQLException {
         String[] times = {"21:59:00", "22:00:00", "05:59:00", "06:00:00"};
@@ -143,7 +155,9 @@ public final class BookingSocketCheck {
             check(quote.success() && expected.equals(quote.quote()), "회차 요금 경계 " + times[index]);
 
             List<Long> seats = List.of(fixture.a1(), fixture.a2());
+            checkSeatMap(fixture, showtime, SeatStatus.AVAILABLE);
             SeatHoldResult held = hold(fixture.first(), showtime, seats);
+            checkSeatMap(fixture, showtime, SeatStatus.HELD);
             var request = booking(fixture.first(), showtime, held.holdId(), seats, method, total, UUID.randomUUID());
             var result = CLIENT.createBooking(request);
             check(result.success(), "모의 승인 " + method);
@@ -153,6 +167,7 @@ public final class BookingSocketCheck {
             check(bookedSeats.equals(seats), "요청한 좌석 두 개가 응답에 포함됨");
             check(bookingCount(request) == 1, "결제 요청당 예매 한 건");
             verifyStoredBooking(request, detail);
+            checkSeatMap(fixture, showtime, SeatStatus.CONFIRMED);
             check(claimCount(held.holdId(), "CONFIRMED") == 2, "요청한 좌석 두 개가 확정됨");
         }
         System.out.println("PASS 결제수단 4종과 심야 할인 경계");
