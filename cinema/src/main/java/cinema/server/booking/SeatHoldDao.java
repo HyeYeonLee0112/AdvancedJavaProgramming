@@ -1,24 +1,20 @@
 package cinema.server.booking;
 
 import cinema.dto.booking.AudienceCounts;
-import cinema.dto.booking.BookingErrorCode;
-import cinema.dto.booking.SeatHoldErrorCode;
 import cinema.dto.booking.SeatHoldRequest;
-import cinema.dto.booking.SeatHoldResult;
-import cinema.server.db.DbConnection;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
-// 좌석을 묶어서 임시 확보하거나 해제하고 예매 확정에 필요한 확보 기록을 조회함
+// 호출자가 전달한 DB 연결로 회원·회차를 잠그고 좌석 확보 기록과 점유를 조회·저장함
 final class SeatHoldDao {
+    // 확보 번호 또는 결제 시도 번호로 조회할 때 해제·확정 상태도 함께 확인함
     private static final String HOLD_QUERY = """
             SELECT h.hold_id, h.screening_id, h.seat_key, h.general_count, h.youth_count, h.senior_count,
                    h.preferential_count, h.expires_at, h.released_at IS NOT NULL AS released,
@@ -42,79 +38,7 @@ final class SeatHoldDao {
         }
     }
 
-    // 확보 기록과 좌석 점유를 함께 저장하고 실패하면 함께 되돌림
-    SeatHoldResult hold(long memberId, SeatHoldRequest request, int holdSeconds) throws SQLException {
-        try (Connection connection = DbConnection.open()) {
-            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            connection.setAutoCommit(false);
-            try {
-                SeatHoldResult result = holdWithinTransaction(connection, memberId, request, holdSeconds);
-                boolean held = result.success();
-                if (held) {
-                    connection.commit();
-                } else {
-                    connection.rollback();
-                }
-                return result;
-            } catch (SQLException | RuntimeException error) {
-                rollbackAfterFailure(connection, error);
-                throw error;
-            }
-        }
-    }
-
-    // 회원·회차 순으로 잠근 뒤 충돌이 없는 좌석 묶음만 저장함
-    private SeatHoldResult holdWithinTransaction(
-            Connection connection, long memberId, SeatHoldRequest request, int holdSeconds
-    ) throws SQLException {
-        boolean hasMember = lockMember(connection, memberId);
-        if (!hasMember) {
-            return SeatHoldResult.failure(SeatHoldErrorCode.SESSION_EXPIRED);
-        }
-
-        Screening screening = lockScreening(connection, request.showtimeId());
-        boolean missing = screening == null;
-        if (missing) {
-            return SeatHoldResult.failure(SeatHoldErrorCode.SHOWTIME_NOT_FOUND);
-        }
-        // 잠금 대기가 끝난 시점에 DB에서 현재 시각을 읽음
-        LocalDateTime now = currentTimeForShowingMovie(connection, screening.movieId());
-        boolean movieEnded = now == null;
-        if (movieEnded) {
-            return SeatHoldResult.failure(SeatHoldErrorCode.SHOWTIME_NOT_FOUND);
-        }
-        boolean closed = !screening.startsAt().isAfter(now);
-        if (closed) {
-            return SeatHoldResult.failure(SeatHoldErrorCode.SHOWTIME_CLOSED);
-        }
-
-        // 좌석 순서가 달라도 같은 묶음이 되도록 정렬한 번호를 재시도 비교에 사용함
-        String seatKey = seatKey(request.seatIds());
-        Hold previous = findPreviousHold(connection, memberId, request);
-        boolean repeated = previous != null;
-        if (repeated) {
-            return reuseHold(previous, request, seatKey, now);
-        }
-        List<Long> seats = request.seatIds();
-        boolean seatsInAuditorium = countSeats(connection, screening.auditoriumId(), seats) == seats.size();
-        if (!seatsInAuditorium) {
-            return SeatHoldResult.failure(SeatHoldErrorCode.INVALID_INPUT);
-        }
-        List<Long> conflicts = findConflicts(connection, request.showtimeId(), seats, now);
-        boolean hasConflicts = !conflicts.isEmpty();
-        if (hasConflicts) {
-            return SeatHoldResult.conflict(conflicts);
-        }
-
-        LocalDateTime deadline = now.plusSeconds(holdSeconds);
-        LocalDateTime expiresAt = deadline.isBefore(screening.startsAt()) ? deadline : screening.startsAt();
-        deleteExpiredClaims(connection, request.showtimeId(), seats, now);
-        long holdId = insertHold(connection, memberId, request, seatKey, expiresAt);
-        insertClaims(connection, request, screening.auditoriumId(), holdId, expiresAt);
-        return SeatHoldResult.held(holdId, expiresAt);
-    }
-
-    // 같은 회원의 결제 시도 번호 재사용을 한 번에 하나씩 검사하도록 회원 행을 잠금
+    // 같은 회원의 결제 시도 번호를 한 번에 하나씩 검사하도록 회원 행을 잠금 처리함
     static boolean lockMember(Connection connection, long memberId) throws SQLException {
         try (var statement = connection.prepareStatement("SELECT id FROM members WHERE id = ? FOR UPDATE")) {
             statement.setLong(1, memberId);
@@ -124,13 +48,15 @@ final class SeatHoldDao {
         }
     }
 
-    // 같은 회차의 확보 요청이 좌석을 동시에 판정하지 않도록 회차 행을 잠금
+    // 같은 회차의 좌석 상태를 한 번에 한 요청만 판단하도록 회차 행을 잠금 처리함
     static Screening lockScreening(Connection connection, long showtimeId) throws SQLException {
-        String sql = "SELECT movie_id, auditorium_id, starts_at "
-        		+ "FROM screenings "
-        		+ "WHERE screening_id = ? "
-        		+ "FOR UPDATE";  //검색 과정에서 해당 행과 연결된 인덱스 항목이 잠깁
-        
+        // 회차를 잠근 상태에서 상영관과 시작 시각을 조회함
+        String sql = """
+                SELECT movie_id, auditorium_id, starts_at
+                FROM screenings
+                WHERE screening_id = ?
+                FOR UPDATE
+                """;
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, showtimeId);
             try (var rows = statement.executeQuery()) {
@@ -145,8 +71,14 @@ final class SeatHoldDao {
     }
 
     // 상영 중이면 DB의 현재 시각을, 종영했으면 빈 값을 반환함
-    private static LocalDateTime currentTimeForShowingMovie(Connection connection, long movieId) throws SQLException {
-        String sql = "SELECT CURRENT_TIMESTAMP AS db_now FROM movies WHERE id = ? AND is_showing = TRUE";
+    static LocalDateTime currentTimeForShowingMovie(Connection connection, long movieId) throws SQLException {
+        // 잠금 대기 이후의 DB 시각을 상영 중인 영화에 한해 조회함
+        String sql = """
+                SELECT CURRENT_TIMESTAMP AS db_now
+                FROM movies
+                WHERE id = ?
+                  AND is_showing = TRUE
+                """;
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, movieId);
             try (var rows = statement.executeQuery()) {
@@ -156,11 +88,11 @@ final class SeatHoldDao {
     }
 
     // 서버가 이미 처리한 회원과 결제 시도 번호의 조합을 조회함
-    private static Hold findPreviousHold(Connection connection, long memberId, SeatHoldRequest request)
+    static Hold findPreviousHold(Connection connection, long memberId, UUID attemptId)
             throws SQLException {
         try (var statement = connection.prepareStatement(HOLD_QUERY + "h.attempt_id = ?")) {
             statement.setLong(1, memberId);
-            statement.setString(2, request.attemptId().toString());
+            statement.setString(2, attemptId.toString());
             return readHold(statement);
         }
     }
@@ -178,112 +110,46 @@ final class SeatHoldDao {
     private static Hold readHold(PreparedStatement statement) throws SQLException {
         try (var rows = statement.executeQuery()) {
             boolean found = rows.next();
-            if (!found) 
+            if (!found)
                 return null;
-            
+
             var audience = new AudienceCounts(rows.getInt("general_count"), rows.getInt("youth_count"),
                     rows.getInt("senior_count"), rows.getInt("preferential_count"));
-            
+
             return new Hold(rows.getLong("hold_id"), rows.getLong("screening_id"),
                     rows.getString("seat_key"), audience, rows.getObject("expires_at", LocalDateTime.class),
                     rows.getBoolean("released"), rows.getBoolean("confirmed"));
         }
     }
 
-    // 동일한 선택의 확보가 아직 유효할 때만 최초 확보 결과를 사용함
-    private static SeatHoldResult reuseHold(
-            Hold previous, SeatHoldRequest request, String seatKey, LocalDateTime now
-    ) {
-        boolean requestChanged = !previous.matches(request.showtimeId(), request.audience(), seatKey);
-        if (requestChanged) {
-            return SeatHoldResult.failure(SeatHoldErrorCode.INVALID_INPUT);
-        }
-        boolean closedHold = previous.released() || previous.confirmed();
-        boolean unavailable = closedHold || !previous.expiresAt().isAfter(now);
-        if (unavailable) {
-            return SeatHoldResult.failure(SeatHoldErrorCode.HOLD_EXPIRED);
-        }
-        return SeatHoldResult.held(previous.holdId(), previous.expiresAt());
-    }
-
-    // 소유한 임시 확보만 해제하고 이미 해제된 요청은 성공으로 처리함
-    Optional<BookingErrorCode> release(long memberId, long holdId) throws SQLException {
-        try (Connection connection = DbConnection.open()) {
-            connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            connection.setAutoCommit(false);
-            try {
-                Optional<BookingErrorCode> error = releaseWithinTransaction(connection, memberId, holdId);
-                boolean released = error.isEmpty();
-                if (released) {
-                    connection.commit();
-                } else {
-                    connection.rollback();
-                }
-                return error;
-            } catch (SQLException | RuntimeException error) {
-                rollbackAfterFailure(connection, error);
-                throw error;
-            }
-        }
-    }
-
-    // 확정과 같은 순서로 잠근 뒤 해당 확보의 임시 점유만 지우고 해제 시각을 기록함
-    private static Optional<BookingErrorCode> releaseWithinTransaction(
-            Connection connection, long memberId, long holdId
-    ) throws SQLException {
-        // 좌석 해제 전에 요청 회원과 확보 상태를 확인함
-        boolean hasMember = lockMember(connection, memberId);
-        if (!hasMember) {
-            return Optional.of(BookingErrorCode.SESSION_EXPIRED);
-        }
-        // 회원 행을 잠근 상태에서 소유한 확보를 읽어 잠글 회차 번호를 얻음
-        Hold hold = findOwnedHold(connection, memberId, holdId);
-        boolean missing = hold == null;
-        if (missing) {
-            return Optional.of(BookingErrorCode.HOLD_NOT_FOUND);
-        }
-        Screening screening = lockScreening(connection, hold.showtimeId());
-        boolean invalidHold = screening == null || hold.confirmed();
-        if (invalidHold) {
-            return Optional.of(BookingErrorCode.HOLD_NOT_FOUND);
-        }
-        boolean alreadyReleased = hold.released();
-        if (alreadyReleased) {
-            // 이미 해제한 요청은 다시 변경하지 않고 성공으로 처리함
-            return Optional.empty();
-        }
-
-        String markReleased = """
-                UPDATE seat_holds SET released_at = CURRENT_TIMESTAMP
-                WHERE hold_id = ? AND expires_at > CURRENT_TIMESTAMP
+    // 만료되기 전에 해제 시각을 기록하고 실제로 변경한 행 수를 반환함
+    static int markReleased(Connection connection, long holdId) throws SQLException {
+        // 잠금을 기다리는 사이 만료된 확보는 해제 시각을 기록하지 않도록 제한함
+        String sql = """
+                UPDATE seat_holds
+                SET released_at = CURRENT_TIMESTAMP
+                WHERE hold_id = ?
+                  AND expires_at > CURRENT_TIMESTAMP
                 """;
-        try (var statement = connection.prepareStatement(markReleased)) {
+        try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, holdId);
-            boolean expired = statement.executeUpdate() == 0;
-            if (expired) {
-                return Optional.of(BookingErrorCode.HOLD_EXPIRED);
-            }
+            return statement.executeUpdate();
         }
+    }
 
-        // 좌석이 다시 확보됐더라도 다른 확보 번호의 점유는 지우지 않음
-        String deleteClaims = """
-                DELETE FROM seat_claims 
-                WHERE screening_id = ? AND hold_id = ? AND claim_state = 'HELD'
+    // 해제할 확보 번호와 회차에 해당하는 임시 점유만 삭제함
+    static void deleteHeldClaims(Connection connection, long showtimeId, long holdId) throws SQLException {
+        // 같은 좌석을 새로 확보한 회원의 점유와 이미 확정된 좌석을 보호함
+        String sql = """
+                DELETE FROM seat_claims
+                WHERE screening_id = ?
+                  AND hold_id = ?
+                  AND claim_state = 'HELD'
                 """;
-        try (var statement = connection.prepareStatement(deleteClaims)) {
-            statement.setLong(1, hold.showtimeId());
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, showtimeId);
             statement.setLong(2, holdId);
             statement.executeUpdate();
-        }
-        return Optional.empty();
-    }
-
-    // 실패 원인을 유지하면서 되돌리기에서 발생한 오류도 함께 남김
-    static void rollbackAfterFailure(Connection connection, Exception failure) {
-        try {
-            connection.rollback();
-        } catch (SQLException rollbackError) {
-            failure.addSuppressed(rollbackError);
         }
     }
 
@@ -293,11 +159,17 @@ final class SeatHoldDao {
     }
 
     // 상영관에 실제로 속하는 좌석만 세어 요청한 좌석 수와 대조함
-    private static int countSeats(Connection connection, long auditoriumId, List<Long> seats) throws SQLException {
-        String sql = "SELECT COUNT(*) FROM seats WHERE auditorium_id = ? AND seat_id IN (" + placeholders(seats) + ")";
+    static int countSeats(Connection connection, long auditoriumId, List<Long> seats) throws SQLException {
+        // 요청 좌석 중 해당 회차의 상영관에 속한 좌석 개수를 조회함
+        String sql = """
+                SELECT COUNT(*)
+                FROM seats
+                WHERE auditorium_id = ?
+                  AND seat_id IN (%s)
+                """.formatted(SeatSql.placeholders(seats));
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, auditoriumId);
-            bindSeatIds(statement, 2, seats);
+            SeatSql.bindSeatIds(statement, 2, seats);
             try (var rows = statement.executeQuery()) {
                 rows.next();
                 return rows.getInt(1);
@@ -306,17 +178,21 @@ final class SeatHoldDao {
     }
 
     // 확정됐거나 아직 만료되지 않은 좌석을 찾아 화면에 충돌 위치를 전달함
-    private static List<Long> findConflicts(Connection connection, long showtimeId, List<Long> seats, LocalDateTime now)
+    static List<Long> findConflicts(Connection connection, long showtimeId, List<Long> seats, LocalDateTime now)
             throws SQLException {
+        // 만료된 임시 점유를 제외하고 현재 충돌하는 좌석 번호를 조회함
         String sql = """
-                SELECT seat_id FROM seat_claims
-                WHERE screening_id = ? AND (claim_state = 'CONFIRMED' OR expires_at > ?)
-                AND seat_id IN (%s) ORDER BY seat_id
-                """.formatted(placeholders(seats));
+                SELECT seat_id
+                FROM seat_claims
+                WHERE screening_id = ?
+                  AND (claim_state = 'CONFIRMED' OR expires_at > ?)
+                  AND seat_id IN (%s)
+                ORDER BY seat_id
+                """.formatted(SeatSql.placeholders(seats));
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, showtimeId);
             statement.setObject(2, now);
-            bindSeatIds(statement, 3, seats);
+            SeatSql.bindSeatIds(statement, 3, seats);
             try (var rows = statement.executeQuery()) {
                 List<Long> conflicts = new ArrayList<>();
                 while (rows.next()) {
@@ -327,29 +203,35 @@ final class SeatHoldDao {
         }
     }
 
-    // 새로 확보하는 좌석에 남아 있는 만료된 점유만 지움
-    private static void deleteExpiredClaims(
+    // 새로 확보하는 좌석에 남아 있는 만료된 점유만 정리함
+    static void deleteExpiredClaims(
             Connection connection, long showtimeId, List<Long> seats, LocalDateTime now
     ) throws SQLException {
+        // 같은 회차의 만료된 점유만 삭제해 요청 좌석을 다시 확보할 수 있게 함
         String sql = """
                 DELETE FROM seat_claims
-                WHERE screening_id = ? AND claim_state = 'HELD' AND expires_at <= ? AND seat_id IN (%s)
-                """.formatted(placeholders(seats));
+                WHERE screening_id = ?
+                  AND claim_state = 'HELD'
+                  AND expires_at <= ?
+                  AND seat_id IN (%s)
+                """.formatted(SeatSql.placeholders(seats));
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, showtimeId);
             statement.setObject(2, now);
-            bindSeatIds(statement, 3, seats);
+            SeatSql.bindSeatIds(statement, 3, seats);
             statement.executeUpdate();
         }
     }
 
     // 새 결제 시도의 회원·회차·인원과 만료 시각을 기록하고 확보 번호를 얻음
-    private static long insertHold(
+    static long insertHold(
             Connection connection, long memberId, SeatHoldRequest request, String seatKey, LocalDateTime expiresAt
     ) throws SQLException {
+        // 동일한 시도 번호로 다시 요청할 때 비교할 선택값을 저장함
         String sql = """
                 INSERT INTO seat_holds (member_id, attempt_id, screening_id, seat_key, general_count,
-                    youth_count, senior_count, preferential_count, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    youth_count, senior_count, preferential_count, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             AudienceCounts audience = request.audience();
@@ -374,9 +256,10 @@ final class SeatHoldDao {
     }
 
     // 확보 번호를 좌석별 점유에 연결해 기존 잔여석 조회에 바로 반영함
-    private static void insertClaims(
+    static void insertClaims(
             Connection connection, SeatHoldRequest request, long auditoriumId, long holdId, LocalDateTime expiresAt
     ) throws SQLException {
+        // 한 요청의 모든 좌석에 같은 확보 번호와 만료 시각을 지정함
         String sql = """
                 INSERT INTO seat_claims (screening_id, seat_id, auditorium_id, claim_state, expires_at, hold_id)
                 VALUES (?, ?, ?, 'HELD', ?, ?)
@@ -391,18 +274,6 @@ final class SeatHoldDao {
                 statement.addBatch();
             }
             statement.executeBatch();
-        }
-    }
-
-    // 요청한 좌석 수만큼 SQL 바인딩 자리를 만듦
-    static String placeholders(List<Long> seats) {
-        return String.join(", ", Collections.nCopies(seats.size(), "?"));
-    }
-
-    // 좌석 번호를 문자열 붙이기 없이 각 입력 자리에 설정함
-    static void bindSeatIds(PreparedStatement statement, int start, List<Long> seats) throws SQLException {
-        for (int index = 0; index < seats.size(); index++) {
-            statement.setLong(start + index, seats.get(index));
         }
     }
 }

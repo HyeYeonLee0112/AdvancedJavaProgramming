@@ -12,7 +12,7 @@ import java.util.concurrent.FutureTask;
 // 같은 영화의 상세 요청이 겹치면 DB를 한 번만 읽고, 성공 결과를 일정 시간 재사용함.
 final class MovieDetailCache {
 
-    // 영화 ID로 상세를 읽는 함수. 서버에서는 MovieDao.getMovie를 전달함.
+    // 영화 ID로 조회한 행을 상세 응답으로 변환하는 MovieService.loadDetail을 전달받음
     @FunctionalInterface
     interface Loader {
         // id는 movies.id. 상영 중인 영화가 없으면 빈 Optional을 반환함.
@@ -46,6 +46,13 @@ final class MovieDetailCache {
     MovieDetailCache(Loader loader, Duration ttl) {
         this.loader = loader;
         this.ttlNanos = ttl.toNanos();
+    }
+
+    // 해당 영화의 기존 작업만 분리해 다음 요청부터 변경된 내용을 새로 조회하게 함
+    void invalidate(long id) {
+        synchronized (entries) {
+            entries.remove(id);
+        }
     }
 
     // 영화 ID에 해당하는 상세를 반환함. 기존 조회가 진행 중이면 그 결과를 기다림.

@@ -3,11 +3,11 @@ package cinema.server.booking;
 import cinema.dto.booking.PaymentMethod;
 
 // 선택된 결제수단에 대해 외부 결제사에 연결하지 않고 모의 승인 여부를 반환함
-final class MockPaymentService {
+public final class MockPaymentService {
     private final boolean approvalEnabled;
 
     // 서버 기본 동작은 네 결제수단을 모두 모의 승인하도록 설정함
-    MockPaymentService() {
+    public MockPaymentService() {
         this(true);
     }
 

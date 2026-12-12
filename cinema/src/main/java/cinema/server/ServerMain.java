@@ -6,9 +6,14 @@ import cinema.protocol.MovieProtocol;
 import cinema.server.auth.AuthRequestHandler;
 import cinema.server.auth.AuthService;
 import cinema.server.booking.BookingRequestHandler;
+import cinema.server.booking.BookingService;
+import cinema.server.booking.MockPaymentService;
 import cinema.server.booking.QuoteRequestHandler;
+import cinema.server.booking.QuoteService;
 import cinema.server.booking.SeatHoldRequestHandler;
+import cinema.server.booking.SeatHoldService;
 import cinema.server.movie.MovieRequestHandler;
+import cinema.server.movie.MovieService;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -40,13 +45,22 @@ public final class ServerMain {
     public static void main(String[] args) throws IOException {
         InetAddress loopback = InetAddress.getByName(LOCAL_ADDRESS);
 
-        // 로그인·좌석 확보·예매가 같은 인증 세션을 조회하도록 서비스를 공유함.
+        // 서버 시작 시 한 번만 생성해 모든 요청이 같은 로그인 세션과 영화 상세 캐시를 사용하게 함
         AuthService authService = new AuthService();
+        MovieService movieService = new MovieService();
+        QuoteService quoteService = new QuoteService();
+        MockPaymentService paymentService = new MockPaymentService();
+
+        // 좌석 확보와 예매는 로그인에 사용한 인증 서비스를 공유하고 예매에만 모의 결제를 연결함
+        SeatHoldService seatHoldService = new SeatHoldService(authService);
+        BookingService bookingService = new BookingService(authService, paymentService);
+
+        // 요청 처리기는 생성자로 받은 서비스에 업무 처리를 맡김
         AuthRequestHandler authHandler = new AuthRequestHandler(authService);
-        MovieRequestHandler movieHandler = new MovieRequestHandler();
-        QuoteRequestHandler quoteHandler = new QuoteRequestHandler();
-        SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(authService);
-        BookingRequestHandler bookingHandler = new BookingRequestHandler(authService);
+        MovieRequestHandler movieHandler = new MovieRequestHandler(movieService);
+        QuoteRequestHandler quoteHandler = new QuoteRequestHandler(quoteService);
+        SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(seatHoldService);
+        BookingRequestHandler bookingHandler = new BookingRequestHandler(bookingService);
 
         try (ServerSocket listener = new ServerSocket(PORT, CONNECTION_BACKLOG, loopback);
              ThreadPoolExecutor workers = new ThreadPoolExecutor(
