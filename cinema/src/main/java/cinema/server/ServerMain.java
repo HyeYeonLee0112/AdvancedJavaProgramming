@@ -86,6 +86,8 @@ public final class ServerMain {
             switch (command) {
                 case "SIGN_UP" -> authHandler.signUp(input, output);
                 case "LOGIN" -> authHandler.login(input, output);
+                case "ADMIN_LOGIN" -> authHandler.loginAdmin(input, output);
+                case "LOGOUT" -> authHandler.logout(input, output);
                 case MovieProtocol.LIST_MOVIES -> movieHandler.listMovies(output);
                 case MovieProtocol.GET_MOVIE -> movieHandler.getMovie(input, output);
                 case MovieProtocol.LIST_SHOWTIMES -> movieHandler.listShowtimes(input, output);

@@ -7,6 +7,7 @@ import cinema.client.transport.AuthClient;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
+import cinema.dto.auth.LogoutResult;
 import cinema.dto.auth.SignUpRequest;
 import cinema.dto.auth.SignUpResult;
 
@@ -30,6 +31,27 @@ public final class MockAuthClient implements AuthClient {
             return new LoginResult(false, null, null, null, AuthErrorCode.INVALID_CREDENTIALS);
         }
         return new LoginResult(true, member.id(), member.displayName(), "mock-session-" + member.id(), null);
+    }
+
+    // 테스트용 일반 회원의 자격 증명을 확인하고 관리자 화면에는 권한 거부를 반환함.
+    @Override
+    public LoginResult loginAdmin(LoginRequest request) {
+        LoginResult credentials = login(request);
+        boolean credentialsValid = credentials.success();
+        if (!credentialsValid) {
+            return credentials;
+        }
+        return new LoginResult(false, null, null, null, AuthErrorCode.ACCESS_DENIED);
+    }
+
+    // 화면 테스트에서 토큰을 받으면 로그아웃 응답만 시연함.
+    @Override
+    public LogoutResult logout(String sessionToken) {
+        boolean missingToken = sessionToken == null || sessionToken.isBlank();
+        if (missingToken) {
+            return new LogoutResult(false, AuthErrorCode.INVALID_INPUT);
+        }
+        return new LogoutResult(true, null);
     }
 
     // 같은 이메일이 있으면 중복을 알려 주고, 새 이메일이면 이 실행에서 로그인할 수 있게 저장합니다.
