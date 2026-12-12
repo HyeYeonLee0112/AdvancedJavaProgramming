@@ -142,7 +142,7 @@ public class NavBarPanel extends JPanel {
 	            case "HOME" -> btnText.equals("홈");
 	            case "MOVIES" -> btnText.equals("영화");
 	            case "BOOKING" -> btnText.equals("예매");
-	            case "ADMIN_AUTH", "ADMIN_HOME" -> btnText.equals("관리자 모드");
+	            case "ADMIN_AUTH", "ADMIN_HOME", "ADMIN_SCHEDULE", "ADMIN_STATUS", "ADMIN_STATS" -> btnText.equals("관리자 모드");
 	            case "HISTORY" -> btnText.equals("예매 내역");
 	            case "AUTH" -> btnText.equals("로그인");
 	            case "SIGN_UP" -> btnText.equals("회원가입");
