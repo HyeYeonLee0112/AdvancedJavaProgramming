@@ -8,7 +8,7 @@ import java.sql.SQLException;
 import java.util.Optional;
 
 // 관람 인원과 회차 상태를 확인하고 예매 가능한 회차의 예상 금액을 계산함
-final class QuoteService {
+public final class QuoteService {
     private final QuoteShowtimeDao showtimes = new QuoteShowtimeDao();
     private final QuoteCalculator calculator = new QuoteCalculator();
 
