@@ -19,11 +19,6 @@ import java.time.DateTimeException;
 public final class MovieRequestHandler {
     private final MovieService service;
 
-    // 처리기를 단독으로 생성할 때에도 같은 조회 규칙을 적용함
-    public MovieRequestHandler() {
-        this(new MovieService());
-    }
-
     // 서버에서 생성한 영화 서비스를 모든 조회 요청이 공유함
     public MovieRequestHandler(MovieService service) {
         this.service = service;
