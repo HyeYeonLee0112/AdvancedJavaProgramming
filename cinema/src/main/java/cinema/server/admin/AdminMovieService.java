@@ -54,6 +54,7 @@ public final class AdminMovieService {
             List<AdminMovieSummary> results = new ArrayList<>();
             for (var row : dao.listMovies()) {
                 results.add(new AdminMovieSummary(row.movieId(), row.title(),
+                        row.genre(), row.rating(), row.runtimeMinutes(),
                         row.releaseDate(), row.endDate(), statusOf(row)));
             }
             return AdminMovieListResult.success(results);

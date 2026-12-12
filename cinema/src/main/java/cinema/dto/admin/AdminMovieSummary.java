@@ -2,9 +2,10 @@ package cinema.dto.admin;
 
 import java.time.LocalDate;
 
-// 관리자 영화 목록에서 한 작품의 번호, 제목, 상영 기간과 현재 상태를 전달함
+// 관리자 영화 카드에 제목과 장르·관람등급·상영시간, 판매 기간과 현재 상태를 전달함
 public record AdminMovieSummary(
-        long movieId, String title, LocalDate releaseDate, LocalDate endDate, MovieStatus status
+        long movieId, String title, String genre, String rating, int runtimeMinutes,
+        LocalDate releaseDate, LocalDate endDate, MovieStatus status
 ) {
     // 서버가 개봉일과 종영일, 판매 중지 여부를 확인해 정한 상태를 구분함
     public enum MovieStatus {

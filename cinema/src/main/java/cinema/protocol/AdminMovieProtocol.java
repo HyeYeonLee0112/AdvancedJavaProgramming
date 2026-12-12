@@ -64,6 +64,10 @@ public final class AdminMovieProtocol {
         for (var movie : result.movies()) {
             out.writeLong(movie.movieId());
             out.writeUTF(movie.title());
+            // 영화 등록과 같은 순서로 장르와 관람등급을 쓰고 상영시간은 분 단위 정수로 전송함
+            out.writeUTF(movie.genre());
+            out.writeUTF(movie.rating());
+            out.writeInt(movie.runtimeMinutes());
             writeDate(out, movie.releaseDate());
             writeDate(out, movie.endDate());
             out.writeUTF(movie.status().name());
@@ -79,7 +83,12 @@ public final class AdminMovieProtocol {
         int count = readCount(in);
         List<AdminMovieSummary> movies = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            movies.add(new AdminMovieSummary(in.readLong(), in.readUTF(),
+            long movieId = in.readLong();
+            String title = in.readUTF();
+            String genre = in.readUTF();
+            String rating = in.readUTF();
+            int runtimeMinutes = in.readInt();
+            movies.add(new AdminMovieSummary(movieId, title, genre, rating, runtimeMinutes,
                     readDate(in), readDate(in), AdminMovieSummary.MovieStatus.valueOf(in.readUTF())));
         }
         return AdminMovieListResult.success(movies);
