@@ -13,9 +13,9 @@ import java.util.List;
 
 // 관리자 영화 SQL을 실행하고 DB에서 읽은 값과 변경 건수만 서비스에 전달함
 final class AdminMovieDao {
-    // 관리자 목록에서 상영 상태를 계산할 원본 값과 DB 날짜를 전달함
-    record MovieRow(long movieId, String title, LocalDate releaseDate, LocalDate endDate,
-                    boolean enabled, LocalDate today) {}
+    // 관리자 카드에 표시할 영화 정보와 상영 상태를 계산할 DB 날짜를 전달함
+    record MovieRow(long movieId, String title, String genre, String rating, int runtimeMinutes,
+                    LocalDate releaseDate, LocalDate endDate, boolean enabled, LocalDate today) {}
 
     // 잠금 후 조회한 현재 판매 기간과 판매 허용 여부를 전달함
     record PeriodRow(LocalDate releaseDate, LocalDate endDate, boolean enabled) {}
@@ -25,9 +25,10 @@ final class AdminMovieDao {
 
     // 개봉 예정과 종영 영화까지 전부 조회함
     List<MovieRow> listMovies() throws SQLException {
-        // 고객용 판매 기간 조건을 붙이지 않고 전체 영화를 번호 순으로 조회함
+        // 고객 상세 조회가 불가능한 개봉 예정작과 종영작도 카드에 표시할 정보를 한 번에 조회함
         String sql = """
-                SELECT id, title, release_date, end_date, is_showing, CURRENT_DATE AS today
+                SELECT id, title, genre, rating, runtime_minutes,
+                       release_date, end_date, is_showing, CURRENT_DATE AS today
                 FROM movies
                 ORDER BY id
                 """;
@@ -37,6 +38,8 @@ final class AdminMovieDao {
             List<MovieRow> rows = new ArrayList<>();
             while (resultSet.next()) {
                 rows.add(new MovieRow(resultSet.getLong("id"), resultSet.getString("title"),
+                        resultSet.getString("genre"), resultSet.getString("rating"),
+                        resultSet.getInt("runtime_minutes"),
                         resultSet.getObject("release_date", LocalDate.class),
                         resultSet.getObject("end_date", LocalDate.class), resultSet.getBoolean("is_showing"),
                         resultSet.getObject("today", LocalDate.class)));
