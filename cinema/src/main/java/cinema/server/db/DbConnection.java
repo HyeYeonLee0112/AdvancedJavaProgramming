@@ -4,7 +4,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
-// 서버가 사용할 MySQL 연결을 만들고 오류가 발생한 연결의 복구를 지원함
+// 서버 환경 변수에 지정한 MySQL 연결을 생성함
 public final class DbConnection {
     private DbConnection() {
     }
@@ -15,15 +15,6 @@ public final class DbConnection {
                 requiredEnv("CINEMA_DB_URL"),
                 requiredEnv("CINEMA_DB_USER"),
                 requiredEnv("CINEMA_DB_PASSWORD"));
-    }
-
-    // 처음 발생한 예외를 유지하고 변경을 취소하는 중 생긴 오류를 함께 기록함
-    public static void rollbackAfterFailure(Connection connection, Exception failure) {
-        try {
-            connection.rollback();
-        } catch (SQLException rollbackError) {
-            failure.addSuppressed(rollbackError);
-        }
     }
 
     // 연결 설정이 비어 있으면 어떤 값이 누락됐는지 안내함
