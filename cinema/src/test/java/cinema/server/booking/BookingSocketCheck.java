@@ -22,6 +22,7 @@ import cinema.dto.booking.SeatHoldRequest;
 import cinema.dto.booking.SeatHoldResult;
 import cinema.protocol.BookingProtocol;
 import cinema.server.ServerMain;
+import cinema.server.auth.AuthService;
 import cinema.server.db.DbConnection;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -155,11 +156,31 @@ public final class BookingSocketCheck {
         long showtime = addShowtime(fixture, "11:00:00");
         List<Long> seats = List.of(fixture.a1(), fixture.a2());
         SeatHoldResult held = hold(fixture.first(), showtime, seats);
-        var first = booking(fixture.first(), showtime, held.holdId(), seats, PaymentMethod.CARD, 24_000, UUID.randomUUID());
-        var decliningDao = new BookingDao(new MockPaymentService(false));
-        var declined = decliningDao.createBooking(fixture.first().memberId(), first);
+        // 별도 프로세스의 서버와 세션을 공유하지 않으므로 같은 테스트 회원으로 여기서도 로그인함
+        var localAuth = new AuthService();
+        String email = fixture.first().displayName() + "@example.test";
+        var localLogin = localAuth.login(new LoginRequest(email, TEST_PASSWORD));
+        check(localLogin.success() && localLogin.memberId().equals(fixture.first().memberId()), "거절 검증용 회원 확인");
+        var first = booking(localLogin, showtime, held.holdId(), seats, PaymentMethod.CARD, 24_000, UUID.randomUUID());
+        var decliningService = new BookingService(localAuth, new MockPaymentService(false));
+
+        // 승인 거절보다 금액 검사가 먼저 실행되고 좌석은 그대로 유지되는지 확인함
+        var outdated = booking(localLogin, showtime, held.holdId(), seats, PaymentMethod.CARD, 23_000, UUID.randomUUID());
+        var changed = decliningService.createBooking(outdated);
+        check(changed.errorCode() == BookingErrorCode.PRICE_CHANGED
+                && changed.updatedQuote().totalAmount() == 24_000, "승인 전 서버 금액 재확인");
+        check(bookingCount(outdated) == 0 && claimCount(held.holdId(), "HELD") == 2, "금액 변경 뒤 임시 점유 유지");
+
+        var declined = decliningService.createBooking(first);
         check(declined.errorCode() == BookingErrorCode.PAYMENT_DECLINED, "모의 승인 거절 응답");
         check(bookingCount(first) == 0 && claimCount(held.holdId(), "HELD") == 2, "거절 뒤 예매 없음과 임시 점유 유지");
+
+        // 이미 발급한 토큰도 로그아웃 후에는 확정과 결과 조회에 쓸 수 없는지 확인함
+        localAuth.logout(localLogin.sessionToken());
+        check(decliningService.createBooking(first).errorCode() == BookingErrorCode.SESSION_EXPIRED,
+                "로그아웃 후 예매 확정 차단");
+        var attempt = decliningService.findBookingAttempt(localLogin.sessionToken(), first.requestId());
+        check(attempt.errorCode() == BookingErrorCode.SESSION_EXPIRED, "로그아웃 후 결제 결과 조회 차단");
 
         // 최초 확보 만료 시각이 승인 거절 뒤에도 유지됐는지 확인함
         String expiresSql = "SELECT expires_at FROM seat_holds WHERE hold_id = ?";
@@ -167,7 +188,7 @@ public final class BookingSocketCheck {
         check(held.expiresAt().equals(expiresAt), "원래 확보 만료 시각 유지");
         var retry = booking(fixture.first(), showtime, held.holdId(), seats, PaymentMethod.CARD, 24_000, UUID.randomUUID());
         check(CLIENT.createBooking(retry).success(), "새 요청 번호로 같은 확보 재시도");
-        System.out.println("PASS 승인 거절과 재시도");
+        System.out.println("PASS 금액 재검증, 승인 거절, 로그아웃 후 접근 차단과 재시도");
     }
 
     // 먼저 잡았던 회원의 확정·해제 요청이 뒤에 잡은 회원의 좌석을 바꾸지 않는지 검사함
