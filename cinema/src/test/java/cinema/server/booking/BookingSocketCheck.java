@@ -22,8 +22,12 @@ import cinema.dto.booking.ReleaseSeatHoldRequest;
 import cinema.dto.booking.SeatHoldErrorCode;
 import cinema.dto.booking.SeatHoldRequest;
 import cinema.dto.booking.SeatHoldResult;
+import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatMapErrorCode;
 import cinema.dto.movie.SeatStatus;
+import cinema.dto.movie.ShowtimeQuery;
+import cinema.dto.movie.TimeBand;
 import cinema.protocol.BookingProtocol;
 import cinema.server.ServerMain;
 import cinema.server.auth.AuthService;
@@ -39,6 +43,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -46,8 +51,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-// S7 결제·좌석과 S09 예매 조회·취소를 실제 소켓과 MySQL에서 검사함
-// cinema_s7_test 스키마에 members.sql → movies.sql → showtimes.sql → seat_holds.sql → bookings.sql을 적용함
+// 좌석 확보·결제, 예매 조회·취소와 영화 판매 기간을 실제 소켓과 MySQL에서 검사함
+// cinema_s7_test에 members.sql → member_roles.sql → movies.sql → movie_end_date.sql을 적용함
+// 이어서 showtimes.sql → seat_holds.sql → bookings.sql을 적용함
 // Eclipse 실행 설정에 CINEMA_DB_URL, CINEMA_DB_USER, CINEMA_DB_PASSWORD를 지정하고 5100 포트를 비워 둠
 // DB 계정에 테스트 스키마의 읽기·쓰기 및 TRIGGER 권한이 있어야 함
 // 이 검사가 서버를 별도로 실행하며 테스트 회원과 상영관·회차는 확인용으로 테스트 DB에 남김
@@ -91,6 +97,7 @@ public final class BookingSocketCheck {
             checkCancelAndRetry(historyFixture);
             checkCancellationRollback(historyFixture);
             System.out.println("PASS S09 소켓·MySQL 통합 검증");
+            checkSalePeriod(createFixture("S13"));
         } finally {
             server.destroy();
             boolean stopped = server.waitFor(5, TimeUnit.SECONDS);
@@ -150,6 +157,80 @@ public final class BookingSocketCheck {
         var detail = movies.getMovie(fixture.movieId());
         check(list.success() && detail.success(), "영화 목록과 상세 조회 성공");
         check(list.movies().contains(detail.movie().summary()), "목록과 상세의 영화 기본 정보 일치");
+    }
+
+    // 개봉 전과 종영 후의 영화는 목록과 직접 상세 요청에서 모두 제외되는지 확인함
+    private static void checkHiddenMovie(SocketMovieClient movies, long movieId) {
+        var list = movies.listMovies();
+        boolean hidden = list.movies().stream().noneMatch(movie -> movie.movieId() == movieId);
+        check(list.success() && hidden, "판매 기간 밖의 영화 목록 제외");
+        check(movies.getMovie(movieId).errorCode() == MovieErrorCode.MOVIE_NOT_FOUND, "상세 직접 조회 거절");
+    }
+
+    // 종영일 다음 날 회차와 확보 후 변경된 판매 기간을 고객 요청마다 다시 검사함
+    private static void checkSalePeriod(Fixture fixture) throws SQLException {
+        var movies = new SocketMovieClient();
+        long movieId = fixture.movieId();
+        // DB 기준으로 검사 날짜를 고정해 자정을 넘기는 마지막 회차를 준비함
+        LocalDate today = readValue("SELECT CURRENT_DATE", LocalDate.class);
+        LocalDate lastDay = today.plusDays(3);
+        LocalDate nextDay = lastDay.plusDays(1);
+        String add = """
+                INSERT INTO screenings (movie_id, auditorium_id, starts_at)
+                VALUES (?, ?, ?)
+                """;
+        long last = insert(add, movieId, fixture.auditoriumId(), lastDay.atTime(23, 0));
+        long later = insert(add, movieId, fixture.auditoriumId(), nextDay.atTime(2, 0));
+        // 다른 테스트의 작품이나 기존 영화는 수정하지 않고 전용 영화만 변경함
+        String dates = """
+                UPDATE movies
+                SET release_date = ?, end_date = ?
+                WHERE id = ?
+                """;
+        executeUpdate(dates, today.plusDays(1), null, movieId);
+        checkHiddenMovie(movies, movieId);
+        check(movies.getSeatMap(last).errorCode() == SeatMapErrorCode.SHOWTIME_NOT_FOUND, "개봉 전 좌석 거절");
+        executeUpdate(dates, today.minusDays(2), today.minusDays(1), movieId);
+        checkHiddenMovie(movies, movieId);
+        executeUpdate(dates, today, lastDay, movieId);
+        checkMovieSummary(fixture);
+
+        var finalShows = movies.listShowtimes(new ShowtimeQuery(movieId, lastDay, TimeBand.ALL));
+        check(finalShows.success() && finalShows.showtimes().size() == 1, "종영 당일 회차 포함");
+        var show = finalShows.showtimes().getFirst();
+        check(show.showtimeId() == last && show.endsAt().toLocalDate().equals(nextDay), "심야 회차 시작일 기준");
+        var query = new ShowtimeQuery(movieId, nextDay, TimeBand.ALL);
+        var excluded = movies.listShowtimes(query);
+        check(excluded.success() && excluded.showtimes().isEmpty(), "종영 다음 날 회차 제외");
+        check(movies.getSeatMap(later).errorCode() == SeatMapErrorCode.SHOWTIME_NOT_FOUND, "좌석 조회 거절");
+        var quote = new QuoteRequest(later, AUDIENCE);
+        check(CLIENT.getQuote(quote).errorCode() == QuoteErrorCode.SHOWTIME_NOT_FOUND, "금액 조회 거절");
+        var seats = List.of(fixture.a1(), fixture.a2());
+        var rejected = CLIENT.holdSeats(holdRequest(fixture.first(), later, seats));
+        check(rejected.errorCode() == SeatHoldErrorCode.SHOWTIME_NOT_FOUND, "좌석 확보 거절");
+
+        // 연장 후 좌석을 확보했더라도 결제 직전에 종영일이 단축되면 확정을 막아야 함
+        executeUpdate(dates, today, nextDay, movieId);
+        check(movies.listShowtimes(query).showtimes().size() == 1, "연장한 회차 노출");
+        checkSeatMap(fixture, later, SeatStatus.AVAILABLE);
+        var held = hold(fixture.first(), later, seats);
+        int total = CLIENT.getQuote(quote).quote().totalAmount();
+        var request = booking(fixture.first(), later, held.holdId(), seats, PaymentMethod.CARD, total, UUID.randomUUID());
+        executeUpdate(dates, today, lastDay, movieId);
+        check(CLIENT.createBooking(request).errorCode() == BookingErrorCode.SHOWTIME_NOT_FOUND, "단축 후 결제 거절");
+        check(bookingCount(request) == 0, "판매 중단 회차에 예매가 저장되지 않음");
+
+        // 신규 판매 조건이 과거 티켓 조회·확정 재시도·취소에 적용되지 않는지 확인함
+        var ticket = bookForHistory(fixture.first(), last, seats);
+        String number = ticket.detail().summary().bookingNumber();
+        String token = fixture.first().sessionToken();
+        executeUpdate(dates, today.minusDays(2), today.minusDays(1), movieId);
+        check(CLIENT.createBooking(ticket.request()).success(), "기존 확정 요청의 결과 복구");
+        check(bookingCount(ticket.request()) == 1, "기존 예매 중복 방지");
+        check(CLIENT.listMyBookings(token).bookings().size() == 1, "종영 후 내역 유지");
+        check(CLIENT.getMyBooking(token, number).success(), "종영 후 티켓 조회");
+        check(CLIENT.cancelBooking(token, number).success(), "판매 종료와 기존 예매 취소 분리");
+        System.out.println("PASS S13 판매 기간과 자정 경계, 확보 후 단축, 종영 후 내역·취소");
     }
 
     // 같은 배치에서 선택한 두 좌석의 상태만 바뀌고 나머지는 빈 좌석인지 확인함
@@ -635,8 +716,12 @@ public final class BookingSocketCheck {
     // 스키마의 영화 한 편을 쓰고 이번 실행에만 쓸 상영관·좌석·두 회원을 만듦
     private static Fixture createFixture(String stage) throws SQLException {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        // 다른 데이터를 수정할 필요가 없도록 seed에서 상영 중인 영화 하나를 읽음
-        long movieId = readValue("SELECT MIN(id) FROM movies WHERE is_showing = TRUE", Long.class);
+        // 기본 영화의 판매 기간이나 기존 테스트 데이터에 의존하지 않도록 전용 영화를 등록함
+        String movieSql = """
+                INSERT INTO movies (title, genre, rating, runtime_minutes, synopsis, release_date)
+                VALUES (?, '드라마', '전체 관람가', 120, '', CURRENT_DATE - INTERVAL 1 DAY)
+                """;
+        long movieId = insert(movieSql, stage + "-" + suffix);
         // 반복 실행해도 이전 테스트와 좌석 점유가 겹치지 않는 상영관을 만듦
         long hall = insert("INSERT INTO auditoriums (name) VALUES (?)", stage + "-" + suffix);
         // 동시 확보 검사에 사용할 A1, A2, A3 좌석을 만듦
