@@ -52,6 +52,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -253,6 +254,7 @@ public final class BookingSocketCheck {
             try {
                 checkConfirmedTickets(admin.sessionToken(), createFixture("S13-sale"));
                 checkMidnightTicket(createFixture("S13-night"));
+                checkConcurrentSale(admin.sessionToken(), createFixture("S13-race"));
             } finally {
                 AUTH.logout(admin.sessionToken());
             }
@@ -339,6 +341,51 @@ public final class BookingSocketCheck {
         String sql = "SELECT starts_at FROM screenings WHERE screening_id = ?";
         LocalDateTime start = readValue(sql, LocalDateTime.class, showtime);
         AdminMovieTimeCheck.checkMidnight(fixture.movieId(), showtime, start);
+    }
+
+    // 같은 회차에 결제와 종영일 단축을 동시에 보내고 먼저 저장된 결과만 유효한지 확인함
+    private static void checkConcurrentSale(String token, Fixture fixture) throws Exception {
+        long showtime = addShowtime(fixture, "23:00:00");
+        var seats = List.of(fixture.a1(), fixture.a2());
+        var held = hold(fixture.first(), showtime, seats);
+        var request = booking(fixture.first(), showtime, held.holdId(), seats,
+                PaymentMethod.CARD, 21_600, UUID.randomUUID());
+        // 회차 시작일의 하루 전으로 단축하면 해당 회차는 판매할 수 없음
+        String daySql = "SELECT DATE(starts_at) FROM screenings WHERE screening_id = ?";
+        LocalDate cutoff = readValue(daySql, LocalDate.class, showtime).minusDays(1);
+        var start = new CyclicBarrier(2);
+        try (var clients = Executors.newFixedThreadPool(2)) {
+            var bookingTask = clients.submit(() -> {
+                start.await(3, TimeUnit.SECONDS);
+                return CLIENT.createBooking(request);
+            });
+            var adminTask = clients.submit(() -> {
+                start.await(3, TimeUnit.SECONDS);
+                return ADMIN.updateEndDate(token, fixture.movieId(), cutoff);
+            });
+            var booked = bookingTask.get(8, TimeUnit.SECONDS);
+            var shortened = adminTask.get(8, TimeUnit.SECONDS);
+            check(booked.success() != shortened.success(), "예매 확정과 종영일 단축 중 하나만 성공");
+
+            // 두 응답과 실제 예매 건수·종영일을 대조해 한쪽만 저장됐는지 확인함
+            String dateSql = "SELECT end_date IS NULL FROM movies WHERE id = ?";
+            boolean confirmedFirst = booked.success();
+            if (confirmedFirst) {
+                check(shortened.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS, "확정 후 단축 거절");
+                check(shortened.conflicts().size() == 1 && shortened.conflicts().getFirst().showtimeId() == showtime,
+                        "결제한 회차를 단축 불가 사유로 반환");
+                check(bookingCount(request) == 1, "확정 표 한 건 유지");
+                check(readValue(dateSql, Boolean.class, fixture.movieId()), "종영일 미정 유지");
+            } else {
+                check(booked.errorCode() == BookingErrorCode.SHOWTIME_NOT_FOUND, "단축 후 결제 거절");
+                check(bookingCount(request) == 0, "단축된 회차의 예매 없음");
+                // 단축 요청이 먼저 저장됐다면 지정한 날짜와 일치해야 함
+                String endSql = "SELECT end_date FROM movies WHERE id = ?";
+                check(cutoff.equals(readValue(endSql, LocalDate.class, fixture.movieId())), "단축 날짜 저장");
+            }
+            String first = confirmedFirst ? "예매 확정" : "종영일 단축";
+            System.out.println("PASS S13 고객 결제와 관리자 단축 동시 요청 · " + first + " 우선");
+        }
     }
 
     // 같은 배치에서 선택한 두 좌석의 상태만 바뀌고 나머지는 빈 좌석인지 확인함
