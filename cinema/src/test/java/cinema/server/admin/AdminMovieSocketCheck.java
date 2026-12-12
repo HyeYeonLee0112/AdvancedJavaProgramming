@@ -13,7 +13,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 // 별도 테스트 DB에 연결한 ServerMain을 먼저 실행하고 S13_EMAIL과 S13_PASSWORD에 테스트 관리자 계정을 지정함
-// 실행할 때마다 테스트 영화 두 편을 등록해 개봉 예정·상영 중·종영 상태별로 관리자 카드 정보를 확인함
+// 실행할 때마다 테스트 영화 두 편을 등록해 관리자 카드 정보와 판매 상태를 확인함
 public final class AdminMovieSocketCheck {
     private static final SocketAdminClient ADMIN = new SocketAdminClient();
 
@@ -75,9 +75,9 @@ public final class AdminMovieSocketCheck {
         check(customer.getMovie(id).success(), "종영 직전 고객 상세 조회");
         check(ADMIN.retireMovie(token, id).success(), "즉시 종영");
         check(customer.getMovie(id).errorCode() == MovieErrorCode.MOVIE_NOT_FOUND, "종영 후 고객 상세 제외");
-        var ended = findMovie(token, id);
-        check(ended.status() == MovieStatus.ENDED, "관리자 목록에서 종영작 유지");
-        checkCard(ended, request);
+        var suspended = findMovie(token, id);
+        check(suspended.status() == MovieStatus.SUSPENDED, "즉시 종영한 영화는 판매 중지로 표시");
+        checkCard(suspended, request);
     }
 
     // 소켓의 전송 순서가 바뀌거나 조회 필드가 빠지면 어떤 항목이 다른지 확인함

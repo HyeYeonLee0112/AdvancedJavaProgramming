@@ -63,11 +63,14 @@ public final class AdminMovieService {
         }
     }
 
-    // 일정을 계산하기 전에 관리자가 즉시 중지한 영화인지 확인함
+    // 예정된 종영일이 지나도 관리자가 직접 중지한 영화는 날짜 연장으로 재개되지 않아 우선 구분함
     private MovieStatus statusOf(AdminMovieDao.MovieRow row) {
+        boolean suspended = !row.enabled();
+        if (suspended) {
+            return MovieStatus.SUSPENDED;
+        }
         boolean expired = row.endDate() != null && row.endDate().isBefore(row.today());
-        boolean ended = !row.enabled() || expired;
-        if (ended) {
+        if (expired) {
             return MovieStatus.ENDED;
         }
         boolean upcoming = row.releaseDate().isAfter(row.today());
