@@ -70,17 +70,24 @@ final class SeatHoldDao {
         }
     }
 
-    // 상영 중이면 DB의 현재 시각을, 종영했으면 빈 값을 반환함
-    static LocalDateTime currentTimeForShowingMovie(Connection connection, long movieId) throws SQLException {
-        // 잠금 대기 이후의 DB 시각을 상영 중인 영화에 한해 조회함
+    // 잠근 회차의 시작일이 판매 기간 안에 있을 때만 DB 시각을 반환함
+    static LocalDateTime currentTimeForShowingMovie(Connection connection, Screening screening) throws SQLException {
+        // 고객이 전달한 날짜 대신 잠금 후 확인한 회차의 실제 시작일로 검사함
         String sql = """
                 SELECT CURRENT_TIMESTAMP AS db_now
                 FROM movies
                 WHERE id = ?
                   AND is_showing = TRUE
+                  AND release_date <= CURRENT_DATE
+                  AND (end_date IS NULL OR end_date >= CURRENT_DATE)
+                  AND release_date <= ?
+                  AND (end_date IS NULL OR end_date >= ?)
                 """;
         try (var statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, movieId);
+            var day = screening.startsAt().toLocalDate();
+            statement.setLong(1, screening.movieId());
+            statement.setObject(2, day);
+            statement.setObject(3, day);
             try (var rows = statement.executeQuery()) {
                 return rows.next() ? rows.getObject("db_now", LocalDateTime.class) : null;
             }
