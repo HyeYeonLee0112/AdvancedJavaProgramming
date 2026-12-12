@@ -9,6 +9,7 @@ import cinema.server.booking.BookingRequestHandler;
 import cinema.server.booking.QuoteRequestHandler;
 import cinema.server.booking.SeatHoldRequestHandler;
 import cinema.server.booking.QuoteService;
+import cinema.server.booking.SeatHoldService;
 import cinema.server.movie.MovieRequestHandler;
 import cinema.server.movie.MovieService;
 
@@ -50,7 +51,8 @@ public final class ServerMain {
         MovieRequestHandler movieHandler = new MovieRequestHandler(movieService);
         QuoteService quoteService = new QuoteService();
         QuoteRequestHandler quoteHandler = new QuoteRequestHandler(quoteService);
-        SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(authService);
+        SeatHoldService seatHoldService = new SeatHoldService(authService);
+        SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(seatHoldService);
         BookingRequestHandler bookingHandler = new BookingRequestHandler(authService);
 
         try (ServerSocket listener = new ServerSocket(PORT, CONNECTION_BACKLOG, loopback);
