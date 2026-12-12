@@ -7,6 +7,7 @@ import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.SeatInfo;
 import cinema.dto.movie.SeatMapErrorCode;
 import cinema.dto.movie.SeatMapResult;
+import cinema.dto.movie.ShowtimeListResult;
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.ShowtimeSummary;
 import cinema.protocol.MovieProtocol;
@@ -15,12 +16,10 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.DateTimeException;
-import java.util.List;
 
 // 소켓에서 영화·회차·좌석 조회 요청을 읽고 서비스 결과를 기존 전송 순서에 맞춰 응답함
 public final class MovieRequestHandler {
     private final MovieService service;
-    private final ShowtimeDao showtimes = new ShowtimeDao();
     private final SeatMapDao seatMaps = new SeatMapDao();
 
     // 처리기를 단독으로 생성할 때에도 같은 조회 규칙을 적용함
@@ -61,38 +60,25 @@ public final class MovieRequestHandler {
         }
     }
 
-    // 인증 응답과 같은 형식으로 실패 여부와 오류 코드 문자열을 기록함.
-    private static void writeFailure(DataOutputStream output, MovieErrorCode error) throws IOException {
-        output.writeBoolean(false);
-        output.writeUTF(error.name());
-    }
-
-    // 로그인 전에도 조회할 수 있으며 잔여석은 요청 시점의 DB 값으로 계산함
+    // 전송된 날짜와 시간대의 형식을 확인하고 회차 목록을 순서대로 전송함
     public void listShowtimes(DataInputStream input, DataOutputStream output) throws IOException {
         ShowtimeQuery query;
         try {
             query = MovieProtocol.readShowtimeQuery(input);
         } catch (IllegalArgumentException | DateTimeException error) {
-            writeFailure(output, MovieErrorCode.INVALID_INPUT);
+            output.writeBoolean(false);
+            output.writeUTF(MovieErrorCode.INVALID_INPUT.name());
             return;
         }
-        boolean isInvalidQuery = !query.isValid();
-        if (isInvalidQuery) {
-            writeFailure(output, MovieErrorCode.INVALID_INPUT);
+        ShowtimeListResult result = service.listShowtimes(query);
+        boolean success = result.success();
+        output.writeBoolean(success);
+        if (!success) {
+            output.writeUTF(result.errorCode().name());
             return;
         }
-
-        List<ShowtimeSummary> results;
-        try {
-            results = showtimes.listShowtimes(query);
-        } catch (SQLException | IllegalStateException error) {
-            System.err.println("상영 회차를 조회하지 못했습니다.");
-            writeFailure(output, MovieErrorCode.SERVER_ERROR);
-            return;
-        }
-        output.writeBoolean(true);
-        output.writeInt(results.size());
-        for (ShowtimeSummary row : results) {
+        output.writeInt(result.showtimes().size());
+        for (ShowtimeSummary row : result.showtimes()) {
             MovieProtocol.writeShowtime(output, row);
         }
     }

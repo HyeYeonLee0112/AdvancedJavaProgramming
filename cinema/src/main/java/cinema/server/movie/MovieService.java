@@ -4,8 +4,13 @@ import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.MovieListResult;
+import cinema.dto.movie.ShowtimeListResult;
+import cinema.dto.movie.ShowtimeQuery;
+import cinema.dto.movie.ShowtimeStatus;
+import cinema.dto.movie.ShowtimeSummary;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,6 +18,7 @@ import java.util.Optional;
 public final class MovieService {
     private static final Duration DETAIL_TTL = Duration.ofMinutes(5);
     private final MovieDao movies = new MovieDao();
+    private final ShowtimeDao showtimes = new ShowtimeDao();
     private final MovieDetailCache details;
 
     // 같은 영화의 동시 조회는 한 번으로 합치고 성공한 상세를 5분간 재사용함
@@ -53,6 +59,40 @@ public final class MovieService {
             System.err.println("영화 상세를 조회하지 못했습니다.");
             return new MovieDetailResult(false, null, MovieErrorCode.SERVER_ERROR);
         }
+    }
+
+    // 잔여석이 계속 바뀌므로 회차 목록은 조회 시점의 DB 결과로 구성함
+    ShowtimeListResult listShowtimes(ShowtimeQuery query) {
+        boolean invalidQuery = query == null || !query.isValid();
+        if (invalidQuery) {
+            return new ShowtimeListResult(false, List.of(), MovieErrorCode.INVALID_INPUT);
+        }
+
+        try {
+            List<ShowtimeSummary> summaries = new ArrayList<>();
+            for (ShowtimeDao.ShowtimeRow row : showtimes.listShowtimes(query)) {
+                summaries.add(toSummary(row));
+            }
+            return new ShowtimeListResult(true, summaries, null);
+        } catch (SQLException | IllegalStateException error) {
+            System.err.println("상영 회차를 조회하지 못했습니다.");
+            return new ShowtimeListResult(false, List.of(), MovieErrorCode.SERVER_ERROR);
+        }
+    }
+
+    // 이미 시작한 회차는 잔여석과 관계없이 마감하고 시작 전에는 매진 여부를 구분함
+    private static ShowtimeSummary toSummary(ShowtimeDao.ShowtimeRow row) {
+        int remaining = row.totalSeats() - row.occupiedSeats();
+        boolean started = row.started();
+        boolean soldOut = remaining == 0;
+        ShowtimeStatus status = ShowtimeStatus.AVAILABLE;
+        if (started) {
+            status = ShowtimeStatus.CLOSED;
+        } else if (soldOut) {
+            status = ShowtimeStatus.SOLD_OUT;
+        }
+        return new ShowtimeSummary(row.showtimeId(), row.movieId(), row.title(), row.auditoriumName(),
+                row.startsAt(), row.endsAt(), row.totalSeats(), remaining, status);
     }
 
 }
