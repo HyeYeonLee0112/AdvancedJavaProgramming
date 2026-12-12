@@ -64,6 +64,11 @@ public final class MovieService {
         }
     }
 
+    // 영화 정보 변경이 DB에 확정된 뒤 호출하면 해당 영화만 다음 요청에서 다시 조회함
+    public void invalidateMovie(long movieId) {
+        details.invalidate(movieId);
+    }
+
     // 잔여석이 계속 바뀌므로 회차 목록은 조회 시점의 DB 결과로 구성함
     ShowtimeListResult listShowtimes(ShowtimeQuery query) {
         boolean invalidQuery = query == null || !query.isValid();
