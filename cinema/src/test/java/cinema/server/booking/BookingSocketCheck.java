@@ -15,6 +15,7 @@ import cinema.dto.booking.BookingErrorCode;
 import cinema.dto.booking.CreateBookingRequest;
 import cinema.dto.booking.PaymentMethod;
 import cinema.dto.booking.PriceQuote;
+import cinema.dto.booking.QuoteErrorCode;
 import cinema.dto.booking.QuoteRequest;
 import cinema.dto.booking.ReleaseSeatHoldRequest;
 import cinema.dto.booking.SeatHoldErrorCode;
@@ -68,6 +69,7 @@ public final class BookingSocketCheck {
         try {
             waitForServer(server);
             Fixture fixture = createFixture("S7");
+            checkQuoteFailures(fixture);
             checkPaymentMethods(fixture);
             checkConcurrentHolds(fixture);
             checkDeclineAndRetry(fixture);
@@ -90,6 +92,29 @@ public final class BookingSocketCheck {
                 server.waitFor(5, TimeUnit.SECONDS);
             }
         }
+    }
+
+    // 클라이언트의 입력 검사와 별도로 서버가 잘못된 요청과 마감 회차를 구분하는지 확인함
+    private static void checkQuoteFailures(Fixture fixture) throws SQLException {
+        // 클라이언트가 전송 전에 거르는 잘못된 회차 번호와 인원은 서비스에 직접 전달함
+        var service = new QuoteService();
+        var invalidId = service.getQuote(new QuoteRequest(0, AUDIENCE));
+        check(invalidId.errorCode() == QuoteErrorCode.INVALID_INPUT, "잘못된 회차 번호 거절");
+        var noAudience = service.getQuote(new QuoteRequest(1, new AudienceCounts(0, 0, 0, 0)));
+        check(noAudience.errorCode() == QuoteErrorCode.INVALID_INPUT, "0명 견적 거절");
+
+        // 실제 소켓을 통해 조회 실패 사유가 클라이언트까지 유지되는지 확인함
+        var missing = CLIENT.getQuote(new QuoteRequest(Long.MAX_VALUE, AUDIENCE));
+        check(missing.errorCode() == QuoteErrorCode.SHOWTIME_NOT_FOUND, "존재하지 않는 회차 구분");
+        // 컴퓨터 간 시각 차이에 영향받지 않도록 DB 기준으로 이미 시작한 회차를 생성함
+        String sql = """
+                INSERT INTO screenings (movie_id, auditorium_id, starts_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP - INTERVAL 1 MINUTE)
+                """;
+        long started = insert(sql, fixture.movieId(), fixture.auditoriumId());
+        var closed = CLIENT.getQuote(new QuoteRequest(started, AUDIENCE));
+        check(closed.errorCode() == QuoteErrorCode.SHOWTIME_CLOSED, "시작한 회차 견적 거절");
+        System.out.println("PASS 금액 조회 입력 검증, 회차 없음과 마감 구분");
     }
 
     // 결제수단 네 가지와 심야 경계의 견적·확정 응답·저장값을 대조함
