@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Optional;
 
+// MySQL에 회원 정보를 저장하고 로그인에 필요한 비밀번호 검증 정보와 권한을 조회함.
 public class MemberDao {
 
     // SELECT로 읽은 회원 한 행을 담고 record가 제공하는 id(), hash() 등으로 각 값을 조회함.
@@ -13,7 +14,8 @@ public class MemberDao {
             String displayName,
             byte[] salt,
             byte[] hash,
-            int iterations) {}
+            int iterations,
+            boolean admin) {}
 
     // 회원 정보를 저장하고 MySQL이 생성한 회원 번호를 반환함.
     long insert(String email, String name, byte[] salt, byte[] hash, int iterations)
@@ -56,8 +58,10 @@ public class MemberDao {
     // 회원을 찾으면 Member를 담아 반환하고, 결과가 없으면 빈 Optional을 반환함.
     // DB 조회 중 발생한 오류는 예외로 전달함.
     Optional<Member> findByEmail(String email) throws SQLException {
+        // 로그인에 필요한 정보와 DB에 기록된 관리자 여부를 함께 조회함.
         String sql = """
-                SELECT id, display_name, password_salt, password_hash, password_iterations
+                SELECT id, display_name, password_salt, password_hash, password_iterations,
+                       member_role = 'ADMIN' AS is_admin
                 FROM members
                 WHERE email = ?
                 """;
@@ -79,9 +83,10 @@ public class MemberDao {
                 byte[] salt = rows.getBytes("password_salt");
                 byte[] hash = rows.getBytes("password_hash");
                 int iterations = rows.getInt("password_iterations");
+                boolean admin = rows.getBoolean("is_admin");
 
-                // 조회한 다섯 값을 Member에 담아 인증 서비스에 반환함.
-                Member member = new Member(id, name, salt, hash, iterations);
+                // 비밀번호 검증 정보와 관리자 여부를 인증 서비스에 반환함.
+                Member member = new Member(id, name, salt, hash, iterations, admin);
                 return Optional.of(member);
             }
         }

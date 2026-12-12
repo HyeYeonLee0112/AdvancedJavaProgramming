@@ -12,7 +12,7 @@ import java.util.Locale;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
 
-// 회원 저장, 비밀번호 확인, 세션 발급을 연결해 인증 흐름을 처리함.
+// 회원 저장, 비밀번호 검증, 관리자 권한 확인과 세션 발급을 처리함.
 public final class AuthService {
 
     private final MemberDao members = new MemberDao();
@@ -66,8 +66,18 @@ public final class AuthService {
         }
     }
 
-    // 이메일로 회원을 조회하고 비밀번호가 일치하면 세션 토큰을 발급함.
+    // 일반 로그인에서 비밀번호를 확인하고 세션 토큰을 발급함.
     public LoginResult login(LoginRequest request) {
+        return loginWithRoleCheck(request, false);
+    }
+
+    // 관리자 로그인에서 비밀번호와 관리자 권한을 모두 확인함.
+    public LoginResult loginAdmin(LoginRequest request) {
+        return loginWithRoleCheck(request, true);
+    }
+
+    // 비밀번호 검증을 공유하고 관리자 로그인일 때만 토큰 발급 전에 권한을 확인함.
+    private LoginResult loginWithRoleCheck(LoginRequest request, boolean requireAdminRole) {
         String email = normalizeEmail(request.email());
         String password = request.password();
         boolean hasInvalidLoginInput = !validEmail(email) || !validPassword(password);
@@ -93,7 +103,13 @@ public final class AuthService {
                 return loginFailure(AuthErrorCode.INVALID_CREDENTIALS);
             }
 
-            // 계산한 해시가 저장된 해시와 일치하면 토큰을 발급함.
+            // 비밀번호를 확인한 뒤 관리자 로그인에 필요한 권한을 검사함.
+            boolean lacksAdminRole = requireAdminRole && !member.admin();
+            if (lacksAdminRole) {
+                return loginFailure(AuthErrorCode.ACCESS_DENIED);
+            }
+
+            // 필요한 검사를 통과한 회원에게만 세션 토큰을 발급함.
             String token = sessions.issue(member.id());
             return new LoginResult(true, member.id(), member.displayName(), token, null);
         } catch (SQLException | GeneralSecurityException error) {
