@@ -22,3 +22,10 @@
 | [개발 순서와 이슈](roadmap.md) | 프론트와 백엔드·서버의 MVP 1·2 작업, 화면과 서버의 연결 항목, 통합 확인 기준 |
 
 개발 진행 항목은 이슈에서 확인합니다. [열린 이슈](https://github.com/HyeYeonLee0112/AdvancedJavaProgramming/issues?q=is%3Aissue%20is%3Aopen)
+
+## 서버 설계 결정 기록(ADR)
+
+| 결정일 | 결정 | 선택한 이유 |
+| --- | --- | --- |
+| 2026-12-12 | [ADR 0001 · 화면에 보낼 응답 DTO는 서비스에서 만든다](server/decisions/0001-response-dto-in-service.md) | 예매 직후와 재조회 시 같은 코드로 표를 구성합니다. |
+| 2026-12-12 | [ADR 0002 · 좌석과 예매의 트랜잭션 처리를 한곳에서 관리한다](server/decisions/0002-transaction-manager.md) | 네 작업의 성공 조건을 구분하면서 DB 저장과 복구 절차를 통일합니다. |
