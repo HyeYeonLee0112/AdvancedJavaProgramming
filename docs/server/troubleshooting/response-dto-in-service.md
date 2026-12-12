@@ -4,10 +4,11 @@
 | --- | --- |
 | 결정일 | 2026-12-12 |
 | 범위 | 영화 예매 Java 소켓 서버 · 영화·회차·좌석 조회, 예매 확정·내역·취소 |
-| 상태 | **설계 결정 확정 · 기존 기능에 부분 적용** |
-| 확인 기준 | `backend`의 `4a634f9`와 그 이후 로컬에서 분리한 `MovieService` 작업본 |
+| 상태 | **영화·회차·좌석·예매 응답 생성 기준 적용 완료** |
+| 변경일 | 2026-12-12 |
+| 변경 내용 | 영화·좌석·예매 응답 조립을 서비스로 통일하고 최초 확정과 재조회 결과를 비교하는 검사를 추가했다. |
 
-예매를 확정한 직후와 나중에 예매 내역을 열었을 때 같은 표를 보여 준다. 그런데 두 화면에 보낼 예매 상세를 만드는 코드는 서로 다른 곳에 있었다. **앞으로는 DB에서 읽은 값을 고객에게 어떤 형태로 전달할지 서비스가 결정하고, 서비스에서 응답 객체를 만든다.**
+예매를 확정한 직후와 나중에 예매 내역을 열었을 때 같은 표를 보여 준다. 그런데 두 화면에 보낼 예매 상세를 만드는 코드는 서로 다른 곳에 있었다. **서비스가 DB에서 읽은 값을 고객에게 어떤 형태로 전달할지 결정하고 응답 객체를 만든다.**
 
 ## 1. 문제를 발견한 과정
 
@@ -19,7 +20,7 @@
 
 이 차이가 실제로 어떤 문제를 만드는지 알아보기 위해 예매 상세 객체인 `BookingDetail`을 만드는 위치를 따라갔다. 사용자가 잘못된 표를 받았다는 장애 보고는 없었다. 코드 검토에서 **같은 응답을 변경할 때 확인해야 할 위치가 둘로 나뉜 문제**를 발견했다.
 
-### 코드에서 확인한 두 경로
+### 변경 전 두 경로 (`13db3b5` 기준)
 
 | 같은 표를 받는 시점 | `BookingDetail`을 만드는 곳 | 서비스가 하는 일 |
 | --- | --- | --- |
@@ -115,24 +116,27 @@ private static ShowtimeSummary toSummary(ShowtimeDao.ShowtimeRow row) {
 
 마지막 두 행은 잔여석이 똑같다. 검사 순서를 바꾸면 이미 시작한 회차가 매진으로 표시될 수 있다. 이 순서가 서비스에서 관리할 업무 규칙이다.
 
-## 5. 적용 현황과 다음 점검
+## 5. 변경 후 응답을 만드는 위치
 
-| 기능 | 기록 시점에 확인한 상태 | 다음 점검 |
+| 기능 | DAO가 서비스에 전달하는 값 | 서비스가 만드는 응답 |
 | --- | --- | --- |
-| 회차 조회 | `ShowtimeDao → ShowtimeRow → MovieService → ShowtimeSummary`로 분리했다. | 회차가 없을 때 성공과 빈 목록을 유지한다. |
-| 영화 목록·상세 | [MovieDao](../../../cinema/src/main/java/cinema/server/movie/MovieDao.java)가 `MovieSummary`와 `MovieDetail`을 직접 만든다. | 서비스로 변환을 옮길 때 상세 캐시가 보관하는 객체와 갱신 시점도 확인한다. |
-| 좌석 조회 | [SeatMapDao](../../../cinema/src/main/java/cinema/server/movie/SeatMapDao.java)가 내부 `SeatMap`에 공유 DTO인 `SeatInfo`를 담는다. | 좌석별 응답 조립과 DB에서 읽는 좌석 상태를 구분한다. |
-| 예매 확정·내역·취소 | `BookingService`와 `BookingDao` 양쪽에서 예매 상세 또는 요약을 만든다. | **우선 적용 대상.** 두 경로가 같은 변환 메서드를 사용하도록 정리한다. 재조회는 예매 당시 저장한 금액을 사용한다. |
+| 영화 목록·상세 | `MovieRow`, `DetailRow` | [MovieService](../../../cinema/src/main/java/cinema/server/movie/MovieService.java)의 `toSummary`로 목록과 상세의 영화 정보를 통일했다. `loadDetail`이 만든 `MovieDetail`을 캐시에서 공유한다. |
+| 회차 | `ShowtimeRow` | `MovieService`에서 잔여석을 계산하고 `ShowtimeSummary`를 만든다. |
+| 좌석 | 상영 시작 여부와 `SeatRow` 목록 | `MovieService`에서 마감된 회차를 걸러낸 뒤 좌석 배치 순서대로 `SeatInfo`를 만든다. 좌석 상태는 요청할 때마다 DB에서 읽는다. |
+| 예매 목록 | 예매 정보와 좌석을 묶은 `BookingRow` 목록 | [BookingService](../../../cinema/src/main/java/cinema/server/booking/BookingService.java)의 `toSummary`에서 `BookedSeat`와 `BookingSummary`를 만든다. |
+| 최초 확정·재요청·결제 결과 복구·상세·취소 | 저장된 예매는 `SavedBooking`으로 조회한다. 최초 확정 시에는 서비스가 방금 저장한 값으로 같은 구조를 채운다. | `BookingService.toDetail`이 `toSummary`를 호출해 같은 형식의 `BookingDetail`을 만든다. 최초 확정 때 추가 조회를 하지 않으며, 재조회할 때는 저장된 금액을 그대로 사용한다. |
 
-### 같은 문제가 재발하지 않도록 확인할 항목
+### 예외를 구분하는 방법
 
-- [ ] 새 응답 필드가 생겼을 때 DAO에서 화면용 생성자를 수정해야 하는지 확인한다.
-- [ ] 같은 예매번호의 최초 확정, 응답 유실 후 재요청, 내역 상세에서 좌석·금액·결제수단이 일치한다.
-- [ ] 취소 후에도 당시 좌석과 금액은 유지되고 예매 상태는 취소로 표시된다.
-- [ ] 같은 영화의 상세 요청이 겹쳐도 조회는 한 번만 실행된다. 잔여석은 매번 최신 상태를 읽는다.
-- [ ] 내부 구조를 바꿔도 기존 소켓 명령, 필드 순서, 오류 코드와 Swing 호출 방식이 유지된다.
+`BookingDao`가 저장된 인원과 금액을 `AudienceCounts`, `PriceQuote`로 읽고 `QuoteCalculator`가 요금을 `PriceQuote`로 계산하는 코드는 유지했다. 이 값들은 좌석 검증과 결제 금액 비교에도 사용한다. 요청 형식을 읽지 못한 경우에만 요청 처리기가 입력 오류를 직접 응답한다.
 
-기존 [예매 통합 검사](../../../cinema/src/test/java/cinema/server/booking/BookingSocketCheck.java)와 [영화 서비스 검사](../../../cinema/src/test/java/cinema/server/movie/MovieServiceCheck.java)를 활용한다. 위 체크리스트는 이후 변환 작업을 검토할 기준이다.
+### 검증 결과
+
+- [영화 서비스 검사](../../../cinema/src/test/java/cinema/server/movie/MovieServiceCheck.java)에서 같은 영화의 동시 조회가 한 번만 실행되고, 개별 갱신·만료·실패 뒤에 다시 조회되는 것을 확인했다.
+- [소켓·MySQL 통합 검사](../../../cinema/src/test/java/cinema/server/booking/BookingSocketCheck.java)에서 영화 목록과 상세의 기본 정보가 같고, 좌석 순서를 유지하면서 빈 좌석 → 임시 확보 → 확정으로 상태가 바뀌는 것을 확인했다.
+- 결제수단 네 가지 모두 최초 확정과 재조회 결과 전체가 일치했다. 응답 유실 뒤 재요청, 취소 후 좌석·금액 보존, 일부 저장·해제 실패 시 복구 검사도 통과했다.
+
+새 응답 필드를 추가할 때는 먼저 서비스의 공통 변환 메서드를 확인한다. DB에서 새로 읽을 값이 있을 때만 조회 열과 내부 조회 객체를 함께 변경한다.
 
 ## 참고한 설계 자료
 
