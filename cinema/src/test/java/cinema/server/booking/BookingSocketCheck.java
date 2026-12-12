@@ -7,6 +7,7 @@ import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketBookingClient;
 import cinema.client.transport.SocketMovieClient;
 import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.RegisterMovieRequest;
 import cinema.dto.admin.ScreeningConflict;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
@@ -247,17 +248,28 @@ public final class BookingSocketCheck {
         check(account.success(), "테스트 관리자 가입");
         // 별도 테스트 DB에 방금 만든 회원 번호만 지정함
         String changeRole = "UPDATE members SET member_role = ? WHERE id = ?";
+        var permissions = createFixture("S13-auth");
+        checkDeniedCommands(permissions.first().sessionToken(), permissions.movieId(), AdminMovieErrorCode.ACCESS_DENIED);
         executeUpdate(changeRole, "ADMIN", account.memberId());
         try {
             var admin = AUTH.loginAdmin(new LoginRequest(email, TEST_PASSWORD));
             check(admin.success(), "테스트 관리자 로그인 " + admin.errorCode());
+            String token = admin.sessionToken();
             try {
-                checkConfirmedTickets(admin.sessionToken(), createFixture("S13-sale"));
+                check(ADMIN.retireMovie(token, 0).errorCode() == AdminMovieErrorCode.INVALID_INPUT, "0번 영화 거절");
+                check(ADMIN.retireMovie(token, Long.MAX_VALUE).errorCode() == AdminMovieErrorCode.MOVIE_NOT_FOUND,
+                        "존재하지 않는 영화 구분");
+                checkConfirmedTickets(token, createFixture("S13-sale"));
                 checkMidnightTicket(createFixture("S13-night"));
-                checkConcurrentSale(admin.sessionToken(), createFixture("S13-race"));
+                checkConcurrentSale(token, createFixture("S13-race"));
+                // 로그인 당시 관리자였어도 권한 회수 직후의 요청은 네 가지 모두 거절해야 함
+                executeUpdate(changeRole, "CUSTOMER", account.memberId());
+                checkDeniedCommands(token, permissions.movieId(), AdminMovieErrorCode.ACCESS_DENIED);
             } finally {
-                AUTH.logout(admin.sessionToken());
+                AUTH.logout(token);
             }
+            checkDeniedCommands(token, permissions.movieId(), AdminMovieErrorCode.SESSION_EXPIRED);
+            System.out.println("PASS S13 일반 회원·권한 회수·로그아웃 후 관리자 명령 네 가지 거절");
         } finally {
             executeUpdate(changeRole, "CUSTOMER", account.memberId());
         }
@@ -386,6 +398,23 @@ public final class BookingSocketCheck {
             String first = confirmedFirst ? "예매 확정" : "종영일 단축";
             System.out.println("PASS S13 고객 결제와 관리자 단축 동시 요청 · " + first + " 우선");
         }
+    }
+
+    // 유효한 등록값과 실제 영화 번호를 보내 입력 오류와 권한 거절을 구분하고 저장 여부를 대조함
+    private static void checkDeniedCommands(String token, long movie, AdminMovieErrorCode expected) throws SQLException {
+        // 거절된 등록 요청이 사용자에게 실패로 보이면서 DB에는 남는 경우를 검사함
+        String countSql = "SELECT COUNT(*) FROM movies";
+        long before = readValue(countSql, Long.class);
+        LocalDate today = LocalDate.now();
+        var request = new RegisterMovieRequest("권한 검사", "드라마", "전체 관람가", 120, today, null, "");
+        check(ADMIN.listMovies(token).errorCode() == expected, "목록 거절 " + expected);
+        check(ADMIN.registerMovie(token, request).errorCode() == expected, "등록 거절 " + expected);
+        check(ADMIN.updateEndDate(token, movie, today.plusDays(7)).errorCode() == expected, "종영일 변경 거절 " + expected);
+        check(ADMIN.retireMovie(token, movie).errorCode() == expected, "즉시 종영 거절 " + expected);
+        check(readValue(countSql, Long.class) == before, "거절된 영화 등록이 저장되지 않음");
+        // 기간 변경과 즉시 종영이 모두 거절되면 초기 판매 상태가 유지돼야 함
+        String unchanged = "SELECT is_showing AND end_date IS NULL FROM movies WHERE id = ?";
+        check(readValue(unchanged, Boolean.class, movie), "거절 후 판매 상태 유지");
     }
 
     // 같은 배치에서 선택한 두 좌석의 상태만 바뀌고 나머지는 빈 좌석인지 확인함
