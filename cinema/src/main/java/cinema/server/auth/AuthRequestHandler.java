@@ -1,6 +1,8 @@
 package cinema.server.auth;
 
+import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.LoginRequest;
+import cinema.dto.auth.LoginResult;
 import cinema.dto.auth.SignUpRequest;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -39,15 +41,44 @@ public final class AuthRequestHandler {
         }
     }
 
-    // 이메일과 비밀번호를 읽어 로그인을 처리함.
+    // 이메일과 비밀번호로 일반 로그인을 처리함.
     public void login(DataInputStream input, DataOutputStream output) throws IOException {
+        LoginRequest request = readLoginRequest(input);
+        LoginResult result = authService.login(request);
+        writeLoginResult(output, result);
+    }
+
+    // 이메일과 비밀번호로 관리자 권한까지 확인하고 로그인 결과를 씀.
+    public void loginAdmin(DataInputStream input, DataOutputStream output) throws IOException {
+        LoginRequest request = readLoginRequest(input);
+        LoginResult result = authService.loginAdmin(request);
+        writeLoginResult(output, result);
+    }
+
+    // 로그아웃 요청의 토큰을 읽고 기존 인증 서비스에서 세션을 폐기함.
+    public void logout(DataInputStream input, DataOutputStream output) throws IOException {
+        String token = input.readUTF();
+        boolean missingToken = token.isBlank();
+        if (missingToken) {
+            output.writeBoolean(false);
+            output.writeUTF(AuthErrorCode.INVALID_INPUT.name());
+            return;
+        }
+
+        // 이미 폐기한 토큰으로 다시 요청해도 같은 성공을 응답함.
+        authService.logout(token);
+        output.writeBoolean(true);
+    }
+
+    // 두 로그인 명령의 입력을 이메일과 비밀번호 순서로 읽음.
+    private static LoginRequest readLoginRequest(DataInputStream input) throws IOException {
         String email = input.readUTF();
         String password = input.readUTF();
+        return new LoginRequest(email, password);
+    }
 
-        LoginRequest request = new LoginRequest(email, password);
-        var result = authService.login(request);
-
-        // 성공 여부를 먼저 쓰고, 성공이면 회원 번호·표시 이름·토큰을, 실패면 오류 코드를 씀.
+    // 성공 여부 다음에 회원 번호·표시 이름·토큰 또는 오류 코드를 씀.
+    private static void writeLoginResult(DataOutputStream output, LoginResult result) throws IOException {
         boolean loginSucceeded = result.success();
         output.writeBoolean(loginSucceeded);
         if (loginSucceeded) {

@@ -3,6 +3,7 @@ package cinema.client.transport;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
+import cinema.dto.auth.LogoutResult;
 import cinema.dto.auth.SignUpRequest;
 import cinema.dto.auth.SignUpResult;
 import java.io.DataInputStream;
@@ -12,16 +13,27 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 
-// 로그인과 회원가입 요청을 보낼 때마다 로컬 서버에 연결해 응답을 처리함.
+// 인증 요청을 보낼 때마다 로컬 서버에 연결해 로그인·로그아웃·가입 결과를 처리함.
 public final class SocketAuthClient implements AuthClient {
     private static final InetSocketAddress SERVER_ADDRESS = new InetSocketAddress("127.0.0.1", 5100);
     private static final int CONNECT_TIMEOUT_MILLIS = 2000;
     private static final int READ_TIMEOUT_MILLIS = 5000;
     private static final int MAX_FIELD_LENGTH = 254;
 
-    // 이메일과 비밀번호를 보내고, 회원 번호·표시 이름·세션 토큰을 담은 결과를 반환함.
+    // 일반 로그인 명령을 보냄.
     @Override
     public LoginResult login(LoginRequest request) {
+        return requestLogin("LOGIN", request);
+    }
+
+    // 관리자 권한까지 검사하는 로그인 명령을 보냄.
+    @Override
+    public LoginResult loginAdmin(LoginRequest request) {
+        return requestLogin("ADMIN_LOGIN", request);
+    }
+
+    // 두 로그인에서 같은 순서로 로그인 입력을 보내고 회원 정보와 토큰을 읽음.
+    private LoginResult requestLogin(String command, LoginRequest request) {
         String[] fields = {request.email(), request.password()};
         boolean hasInvalidInput = hasInvalidField(fields);
         if (hasInvalidInput) {
@@ -32,7 +44,7 @@ public final class SocketAuthClient implements AuthClient {
         try (Socket socket = new Socket()) {
             socket.connect(SERVER_ADDRESS, CONNECT_TIMEOUT_MILLIS);
             socket.setSoTimeout(READ_TIMEOUT_MILLIS);
-            sendRequest(socket, "LOGIN", fields);
+            sendRequest(socket, command, fields);
 
             // 응답의 첫 값으로 성공 여부를 확인하고, 실패면 뒤에 오는 오류 코드를 확인함.
             DataInputStream input = new DataInputStream(socket.getInputStream());
@@ -51,6 +63,36 @@ public final class SocketAuthClient implements AuthClient {
             return loginFailure(AuthErrorCode.NETWORK_ERROR);
         } catch (IllegalArgumentException error) {
             return loginFailure(AuthErrorCode.SERVER_ERROR);
+        }
+    }
+
+    // 세션 토큰을 보내고 서버의 폐기 결과를 읽음.
+    @Override
+    public LogoutResult logout(String sessionToken) {
+        String[] fields = {sessionToken};
+        boolean hasInvalidToken = hasInvalidField(fields) || sessionToken.isBlank();
+        if (hasInvalidToken) {
+            return logoutFailure(AuthErrorCode.INVALID_INPUT);
+        }
+
+        try (Socket socket = new Socket()) {
+            socket.connect(SERVER_ADDRESS, CONNECT_TIMEOUT_MILLIS);
+            socket.setSoTimeout(READ_TIMEOUT_MILLIS);
+            sendRequest(socket, "LOGOUT", fields);
+
+            // 로그아웃 성공 응답에는 성공 여부만 들어 있음.
+            DataInputStream input = new DataInputStream(socket.getInputStream());
+            boolean logoutSucceeded = input.readBoolean();
+            if (logoutSucceeded) {
+                return new LogoutResult(true, null);
+            }
+            return logoutFailure(readErrorCode(input));
+        } catch (SocketTimeoutException timeout) {
+            return logoutFailure(AuthErrorCode.REQUEST_TIMEOUT);
+        } catch (IOException error) {
+            return logoutFailure(AuthErrorCode.NETWORK_ERROR);
+        } catch (IllegalArgumentException error) {
+            return logoutFailure(AuthErrorCode.SERVER_ERROR);
         }
     }
 
@@ -117,6 +159,11 @@ public final class SocketAuthClient implements AuthClient {
     // 로그인에 실패한 이유를 LoginResult에 담아 반환함.
     private static LoginResult loginFailure(AuthErrorCode code) {
         return new LoginResult(false, null, null, null, code);
+    }
+
+    // 로그아웃에 실패한 이유를 LogoutResult에 담아 반환함.
+    private static LogoutResult logoutFailure(AuthErrorCode code) {
+        return new LogoutResult(false, code);
     }
 
     // 회원가입에 실패한 이유를 SignUpResult에 담아 반환함.
