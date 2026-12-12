@@ -6,6 +6,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -183,6 +184,50 @@ final class AdminScreeningDao {
             statement.setObject(3, end);
             statement.setObject(4, start);
             return readCards(statement);
+        }
+    }
+
+    // 원래 회차의 관과 시간을 유지한 채 편성에서 제외함
+    boolean archive(Connection connection, long screeningId) throws SQLException {
+        // 편집 중 상영이 시작될 수 있어 저장 직전에도 시작 시각을 확인함
+        String sql = """
+                UPDATE screenings
+                SET removed_at = CURRENT_TIMESTAMP
+                WHERE screening_id = ?
+                  AND removed_at IS NULL
+                  AND starts_at > CURRENT_TIMESTAMP
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, screeningId);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    // 등록한 회차의 새 번호를 반환하고 시작 시각이 지났으면 0을 반환함
+    long insert(Connection connection, long movieId, long hallId, LocalDateTime start)
+            throws SQLException {
+        // 입력 검사 중 시작 시각이 지났으면 새 행을 저장하지 않음
+        String sql = """
+                INSERT INTO screenings (movie_id, auditorium_id, starts_at)
+                SELECT ?, ?, ?
+                WHERE CAST(? AS DATETIME) > CURRENT_TIMESTAMP
+                """;
+        try (var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            statement.setLong(1, movieId);
+            statement.setLong(2, hallId);
+            statement.setObject(3, start);
+            statement.setObject(4, start);
+            boolean startPassed = statement.executeUpdate() == 0;
+            if (startPassed) {
+                return 0;
+            }
+            try (var keys = statement.getGeneratedKeys()) {
+                boolean missingKey = !keys.next();
+                if (missingKey) {
+                    throw new SQLException("등록한 회차 번호를 확인할 수 없습니다.");
+                }
+                return keys.getLong(1);
+            }
         }
     }
 }
