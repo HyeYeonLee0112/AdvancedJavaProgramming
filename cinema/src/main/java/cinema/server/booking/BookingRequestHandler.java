@@ -10,7 +10,6 @@ import cinema.dto.booking.MyBookingsResult;
 import cinema.protocol.BookingProtocol;
 import cinema.protocol.BookingProtocol.BookingAttemptQuery;
 import cinema.protocol.BookingProtocol.BookingNumberQuery;
-import cinema.server.auth.AuthService;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -19,9 +18,9 @@ import java.io.IOException;
 public final class BookingRequestHandler {
     private final BookingService service;
 
-    // 로그인 때 발급한 세션을 확인하도록 같은 인증 서비스를 전달함
-    public BookingRequestHandler(AuthService authService) {
-        this.service = new BookingService(authService);
+    // 서버에서 생성한 예매 확정·조회·취소 서비스를 전달받음
+    public BookingRequestHandler(BookingService service) {
+        this.service = service;
     }
 
     // 예매 확정 요청을 읽고 성공과 실패에 맞는 응답을 전송함
