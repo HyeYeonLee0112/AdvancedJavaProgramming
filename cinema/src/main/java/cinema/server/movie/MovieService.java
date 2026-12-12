@@ -1,0 +1,58 @@
+package cinema.server.movie;
+
+import cinema.dto.movie.MovieDetail;
+import cinema.dto.movie.MovieDetailResult;
+import cinema.dto.movie.MovieErrorCode;
+import cinema.dto.movie.MovieListResult;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+
+// 고객의 영화 조회 조건과 회차 상태를 판단하고 영화 상세만 캐시에 보관함
+public final class MovieService {
+    private static final Duration DETAIL_TTL = Duration.ofMinutes(5);
+    private final MovieDao movies = new MovieDao();
+    private final MovieDetailCache details;
+
+    // 같은 영화의 동시 조회는 한 번으로 합치고 성공한 상세를 5분간 재사용함
+    public MovieService() {
+        details = new MovieDetailCache(movies::getMovie, DETAIL_TTL);
+    }
+
+    // 캐시 만료와 동시 요청을 검증할 때 별도로 준비한 캐시를 사용함
+    MovieService(MovieDetailCache details) {
+        this.details = details;
+    }
+
+    // 상영작 목록은 매번 조회하고 표시할 영화가 없으면 빈 목록으로 응답함
+    MovieListResult listMovies() {
+        try {
+            return new MovieListResult(true, movies.listMovies(), null);
+        } catch (SQLException | IllegalStateException error) {
+            System.err.println("상영작 목록을 조회하지 못했습니다.");
+            return new MovieListResult(false, List.of(), MovieErrorCode.SERVER_ERROR);
+        }
+    }
+
+    // 잘못된 번호와 조회 대상에 없는 영화를 구분해 상세 조회 결과를 반환함
+    MovieDetailResult getMovie(long movieId) {
+        boolean invalidId = movieId <= 0;
+        if (invalidId) {
+            return new MovieDetailResult(false, null, MovieErrorCode.INVALID_INPUT);
+        }
+
+        try {
+            Optional<MovieDetail> movie = details.get(movieId);
+            boolean missing = movie.isEmpty();
+            if (missing) {
+                return new MovieDetailResult(false, null, MovieErrorCode.MOVIE_NOT_FOUND);
+            }
+            return new MovieDetailResult(true, movie.orElseThrow(), null);
+        } catch (SQLException | IllegalStateException error) {
+            System.err.println("영화 상세를 조회하지 못했습니다.");
+            return new MovieDetailResult(false, null, MovieErrorCode.SERVER_ERROR);
+        }
+    }
+
+}

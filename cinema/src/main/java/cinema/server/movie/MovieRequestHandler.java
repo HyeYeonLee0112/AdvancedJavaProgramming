@@ -1,7 +1,8 @@
 package cinema.server.movie;
 
-import cinema.dto.movie.MovieDetail;
+import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieErrorCode;
+import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.SeatInfo;
 import cinema.dto.movie.SeatMapErrorCode;
@@ -14,61 +15,50 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.DateTimeException;
-import java.time.Duration;
 import java.util.List;
 
-// 영화 요청을 확인하고 DB 조회 결과나 실패 이유를 소켓으로 보냄.
+// 소켓에서 영화·회차·좌석 조회 요청을 읽고 서비스 결과를 기존 전송 순서에 맞춰 응답함
 public final class MovieRequestHandler {
-    private final MovieDao movies = new MovieDao();
+    private final MovieService service;
     private final ShowtimeDao showtimes = new ShowtimeDao();
     private final SeatMapDao seatMaps = new SeatMapDao();
-    // 시연용 5분 동안 상세 성공 결과를 공유함. 목록은 계속 직접 조회함.
-    private final MovieDetailCache details = new MovieDetailCache(movies::getMovie, Duration.ofMinutes(5));
 
-    // DB 조회를 완료한 뒤 목록 응답의 성공 여부와 데이터 또는 오류를 기록함.
+    // 처리기를 단독으로 생성할 때에도 같은 조회 규칙을 적용함
+    public MovieRequestHandler() {
+        this(new MovieService());
+    }
+
+    // 서버에서 생성한 영화 서비스를 모든 조회 요청이 공유함
+    public MovieRequestHandler(MovieService service) {
+        this.service = service;
+    }
+
+    // 영화 목록이 비어 있어도 성공 여부와 목록 크기를 전송함
     public void listMovies(DataOutputStream output) throws IOException {
-        List<MovieSummary> results;
-        try {
-            results = movies.listMovies();
-        } catch (SQLException | IllegalStateException error) {
-            System.err.println("상영작 목록을 조회하지 못했습니다.");
-            writeFailure(output, MovieErrorCode.SERVER_ERROR);
+        MovieListResult result = service.listMovies();
+        boolean success = result.success();
+        output.writeBoolean(success);
+        if (!success) {
+            output.writeUTF(result.errorCode().name());
             return;
         }
-
-        output.writeBoolean(true);
-        output.writeInt(results.size());
-        for (MovieSummary movie : results) {
+        output.writeInt(result.movies().size());
+        for (MovieSummary movie : result.movies()) {
             MovieProtocol.writeSummary(output, movie);
         }
     }
 
-    // 영화 번호를 확인하고 상세 데이터 또는 조회 실패 이유를 기록함.
+    // 영화 번호를 읽고 상세 정보 또는 오류 코드를 전송함
     public void getMovie(DataInputStream input, DataOutputStream output) throws IOException {
         long movieId = input.readLong();
-        boolean isInvalidId = movieId <= 0;
-        if (isInvalidId) {
-            writeFailure(output, MovieErrorCode.INVALID_INPUT);
-            return;
+        MovieDetailResult result = service.getMovie(movieId);
+        boolean success = result.success();
+        output.writeBoolean(success);
+        if (success) {
+            MovieProtocol.writeDetail(output, result.movie());
+        } else {
+            output.writeUTF(result.errorCode().name());
         }
-
-        MovieDetail movie;
-        try {
-            movie = details.get(movieId).orElse(null);
-        } catch (SQLException | IllegalStateException error) {
-            System.err.println("영화 상세를 조회하지 못했습니다.");
-            writeFailure(output, MovieErrorCode.SERVER_ERROR);
-            return;
-        }
-
-        boolean isMovieMissing = movie == null;
-        if (isMovieMissing) {
-            writeFailure(output, MovieErrorCode.MOVIE_NOT_FOUND);
-            return;
-        }
-
-        output.writeBoolean(true);
-        MovieProtocol.writeDetail(output, movie);
     }
 
     // 인증 응답과 같은 형식으로 실패 여부와 오류 코드 문자열을 기록함.
