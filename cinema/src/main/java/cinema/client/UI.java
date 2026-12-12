@@ -50,6 +50,9 @@ public class UI {
 	public static final Color COLOR_SCHEDULE_BLOCK_BORDER = new Color(243, 196, 204); // 상영 시간표 회차 블록/활성 토글 테두리색
 	public static final Color COLOR_TABLE_HEADER_BG = new Color(243, 245, 248); // 관리자 시간표 테이블 헤더 배경색
 	public static final Color COLOR_READONLY_BG = new Color(241, 243, 246); // 읽기 전용 입력/종료 시각 박스 배경색
+	
+	public static final Color COLOR_SEAT_DEMO_BG = new Color(235, 238, 244); // 관리자 예매 현황 시연 점유 좌석 배경색
+	public static final Color COLOR_SEAT_DEMO_STRIPE = new Color(214, 219, 229); // 관리자 예매 현황 시연 점유 좌석 빗금색
     
     public static final String FONT = "Malgun Gothic";
     public static final Font FONT_TITLE = new Font(FONT, Font.BOLD, 20);
