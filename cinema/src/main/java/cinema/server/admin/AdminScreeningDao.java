@@ -85,4 +85,83 @@ final class AdminScreeningDao {
             return readCards(statement);
         }
     }
+
+    // 현재 편성에 남은 회차만 가져와 교체된 번호의 재사용을 방지함
+    ScreeningCard find(Connection connection, long screeningId) throws SQLException {
+        // 편집 전과 잠금 대기 후에 같은 번호를 다시 조회함
+        String sql = SCREENING_SELECT + " AND s.screening_id = ?";
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, screeningId);
+            try (var resultSet = statement.executeQuery()) {
+                boolean found = resultSet.next();
+                return found ? readCard(resultSet) : null;
+            }
+        }
+    }
+
+    // 빈 시간대에도 항상 존재하는 상영관 행을 먼저 잠금 처리함
+    boolean lockHall(Connection connection, long hallId) throws SQLException {
+        // 관을 옮길 때는 서비스에서 작은 관 번호부터 호출하며, 같은 관의 다른 편성이 끝날 때까지 대기함
+        String sql = """
+                SELECT auditorium_id
+                FROM auditoriums
+                WHERE auditorium_id = ?
+                FOR UPDATE
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, hallId);
+            try (var resultSet = statement.executeQuery()) {
+                return resultSet.next();
+            }
+        }
+    }
+
+    // 예매 확정과 편성 변경이 동시에 처리되지 않도록 현재 회차를 잠금 처리함
+    boolean lockCurrent(Connection connection, long screeningId) throws SQLException {
+        // 기다리는 동안 관리자가 교체하거나 삭제한 회차는 제외함
+        String sql = """
+                SELECT screening_id
+                FROM screenings
+                WHERE screening_id = ?
+                  AND removed_at IS NULL
+                FOR UPDATE
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, screeningId);
+            try (var resultSet = statement.executeQuery()) {
+                return resultSet.next();
+            }
+        }
+    }
+
+    // 잠금 대기 이후의 DB 시각을 기준으로 사용함
+    LocalDateTime now(Connection connection) throws SQLException {
+        // 서버와 고객 PC의 시계 차이를 피하기 위해 DB 시각을 읽음
+        String sql = "SELECT CURRENT_TIMESTAMP";
+        try (var statement = connection.prepareStatement(sql);
+             var resultSet = statement.executeQuery()) {
+            resultSet.next();
+            return resultSet.getObject(1, LocalDateTime.class);
+        }
+    }
+
+    // 새 회차 종료 시각 계산에 사용할 기존 영화의 상영시간을 읽음
+    int minutes(Connection connection, long movieId) throws SQLException {
+        // 앞에서 잠근 영화의 분 단위 상영시간을 조회함
+        String sql = """
+                SELECT runtime_minutes
+                FROM movies
+                WHERE id = ?
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, movieId);
+            try (var resultSet = statement.executeQuery()) {
+                boolean movieMissing = !resultSet.next();
+                if (movieMissing) {
+                    throw new SQLException("상영시간을 조회할 영화를 찾을 수 없습니다.");
+                }
+                return resultSet.getInt("runtime_minutes");
+            }
+        }
+    }
 }
