@@ -29,19 +29,14 @@ import java.util.OptionalLong;
 import java.util.UUID;
 
 // 로그인한 회원의 예매 가능 여부를 판단하고 확정·조회·취소와 결제 처리 순서를 관리함
-final class BookingService {
+public final class BookingService {
     private static final int MAX_BOOKING_NUMBER_LENGTH = 40;
     private final AuthService authService;
     private final QuoteCalculator calculator = new QuoteCalculator();
     private final MockPaymentService payments;
 
-    // 서버가 발급한 로그인 세션과 기본 모의 결제 서비스를 사용함
-    BookingService(AuthService authService) {
-        this(authService, new MockPaymentService());
-    }
-
-    // 결제 거절 상황도 같은 예매 절차로 검증할 수 있도록 승인 서비스를 전달받음
-    BookingService(AuthService authService, MockPaymentService payments) {
+    // 로그인 세션을 공유하는 인증 서비스와 결제 승인 여부를 판단할 서비스를 전달받음
+    public BookingService(AuthService authService, MockPaymentService payments) {
         this.authService = authService;
         this.payments = payments;
     }
