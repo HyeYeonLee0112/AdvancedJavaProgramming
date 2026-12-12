@@ -521,16 +521,19 @@ public class ClientMain extends JFrame {
                 logoutAdmin
         );
 
+        AdminStatistics adminStatistics = new AdminStatistics(
+                targetTab -> showPage(targetTab),
+                logoutAdmin
+        );
+
         contentPanel.add(adminLoginPanel, "ADMIN_AUTH");
         contentPanel.add(adminManageMovies, "ADMIN_HOME");
         contentPanel.add(adminScreeningSchedule, "ADMIN_SCHEDULE");
         contentPanel.add(adminReservationStatus, "ADMIN_STATUS");
-        contentPanel.add(createPlaceholderPanel("통계 화면 (추후 구현)"), "ADMIN_STATS");
+        contentPanel.add(adminStatistics, "ADMIN_STATS");
         contentPanel.add(homePanel, "HOME");
         contentPanel.add(authPanel, "AUTH");
         contentPanel.add(moviePanel, "MOVIES");
-//        contentPanel.add(bookingPanel, "BOOKING");
-//        contentPanel.add(createPlaceholderPanel("예매 화면"), "BOOKING");
 
         rootPanel.add(contentPanel, BorderLayout.CENTER);
 
