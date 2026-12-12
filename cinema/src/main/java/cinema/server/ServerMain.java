@@ -8,6 +8,7 @@ import cinema.server.auth.AuthService;
 import cinema.server.booking.BookingRequestHandler;
 import cinema.server.booking.QuoteRequestHandler;
 import cinema.server.booking.SeatHoldRequestHandler;
+import cinema.server.booking.QuoteService;
 import cinema.server.movie.MovieRequestHandler;
 import cinema.server.movie.MovieService;
 
@@ -47,7 +48,8 @@ public final class ServerMain {
         // 모든 요청이 같은 영화 상세 캐시를 사용하도록 서버 시작 시 한 번만 생성함
         MovieService movieService = new MovieService();
         MovieRequestHandler movieHandler = new MovieRequestHandler(movieService);
-        QuoteRequestHandler quoteHandler = new QuoteRequestHandler();
+        QuoteService quoteService = new QuoteService();
+        QuoteRequestHandler quoteHandler = new QuoteRequestHandler(quoteService);
         SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(authService);
         BookingRequestHandler bookingHandler = new BookingRequestHandler(authService);
 
