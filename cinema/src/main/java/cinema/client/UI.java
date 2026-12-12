@@ -24,6 +24,7 @@ public class UI {
 	public static final Color COLOR_PRIMARY = new Color(220, 53, 69);
 	public static final Color COLOR_BORDER = new Color(224, 227, 234);
 	public static final Color COLOR_NAV_BG = new Color(24, 33, 49); // 검은색, nav 배경색, 추천 상영작 좌측 색
+	public static final Color COLOR_NAV_DARK_BTN = new Color(52, 61, 78);
 	
 	public static final Color COLOR_RED_BTN = new Color(184, 37, 62); // 빨간색, 버튼 색
 	public static final Color COLOR_DARK_BTN = new Color(44, 55, 75); // nav 버튼 색

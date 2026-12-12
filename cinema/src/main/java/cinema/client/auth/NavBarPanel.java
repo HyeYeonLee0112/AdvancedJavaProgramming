@@ -11,13 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import cinema.client.UI;
 
 public class NavBarPanel extends JPanel {
-
-    private static final Color COLOR_NAV_BG = new Color(24, 30, 44);
-    private static final Color COLOR_PRIMARY = new Color(220, 53, 69);
-    private static final Color COLOR_DARK_BTN = new Color(52, 61, 78);
-
     private final Map<String, JButton> navButtons = new LinkedHashMap<>();
     private final Consumer<String> onNavigate;
     private final Runnable onLogout;
@@ -35,7 +31,7 @@ public class NavBarPanel extends JPanel {
         this.onLogout = onLogout;
 
         setLayout(new BorderLayout());
-        setBackground(COLOR_NAV_BG);
+        setBackground(UI.COLOR_NAV_BG);
         setPreferredSize(new Dimension(0, 60));
         setBorder(new EmptyBorder(0, 40, 0, 40));
 
@@ -75,7 +71,7 @@ public class NavBarPanel extends JPanel {
         logoutButton = new JButton("로그아웃");
         logoutButton.setFont(new Font("맑은 고딕", Font.BOLD, 12));
         logoutButton.setForeground(Color.WHITE);
-        logoutButton.setBackground(COLOR_DARK_BTN);
+        logoutButton.setBackground(UI.COLOR_NAV_DARK_BTN);
         logoutButton.setFocusPainted(false);
         logoutButton.setBorder(new EmptyBorder(6, 14, 6, 14));
         logoutButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
@@ -119,7 +115,7 @@ public class NavBarPanel extends JPanel {
         JButton btn = new JButton(text);
         btn.setFont(new Font("맑은 고딕", Font.BOLD, 12));
         btn.setForeground(Color.WHITE);
-        btn.setBackground(COLOR_DARK_BTN);
+        btn.setBackground(UI.COLOR_NAV_DARK_BTN);
         btn.setFocusPainted(false);
         btn.setBorder(new EmptyBorder(6, 14, 6, 14));
         btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
@@ -153,7 +149,7 @@ public class NavBarPanel extends JPanel {
 	            default -> false;
             };
 
-            btn.setBackground(isActive ? COLOR_PRIMARY : COLOR_DARK_BTN);
+            btn.setBackground(isActive ? UI.COLOR_RED_BTN : UI.COLOR_NAV_DARK_BTN);
         }
     }
 }
