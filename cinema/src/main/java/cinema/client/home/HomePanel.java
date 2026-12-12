@@ -17,6 +17,14 @@ import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.Window;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.GridBagConstraints;
+import java.awt.Insets;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.Rectangle;
+import javax.swing.Scrollable;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +46,8 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 
@@ -45,18 +55,42 @@ import cinema.client.UI;
 import cinema.dto.movie.MovieDetail;
 import cinema.dto.movie.MovieSummary;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import cinema.dto.movie.TimeBand;
+
 public class HomePanel extends JPanel {
+	private final List<MovieSummary> heroMovies = new ArrayList<>();
+    private final java.util.Map<Long, String> synopsisCache = new java.util.HashMap<>();
+    private int currentHeroIndex = 0;
+    private Timer heroSlideTimer;
+    
+    @FunctionalInterface
+    public interface QuickSearchHandler {
+        void onQuickSearch(MovieSummary movie, LocalDate date, TimeBand timeBand);
+    }
+
     private final List<MovieSummary> movies = new ArrayList<>();
     private final Consumer<MovieSummary> onBookMovie;
+    private final QuickSearchHandler onQuickSearch;
     private final Runnable onNavigateToAllMovies;
     private final Function<MovieSummary, MovieDetail> detailFetcher;
 
+    private static final int MAX_CONTENT_WIDTH = 1140;
+    private static final int COMPACT_WIDTH_THRESHOLD = 680;
+
     private HeroBannerPanel heroBanner;
+    private JPanel cardsGrid;
+    private JScrollPane cardsScrollPane;
+    private int currentColumns = -1;
 
     public HomePanel(
             List<MovieSummary> movies,
             Function<MovieSummary, MovieDetail> detailFetcher,
             Consumer<MovieSummary> onBookMovie,
+            QuickSearchHandler onQuickSearch,
             Runnable onNavigateToAllMovies
     ) {
         if (movies != null) {
@@ -65,91 +99,255 @@ public class HomePanel extends JPanel {
 
         this.detailFetcher = detailFetcher;
         this.onBookMovie = onBookMovie;
+        this.onQuickSearch = onQuickSearch;
         this.onNavigateToAllMovies = onNavigateToAllMovies;
 
         createPanel();
     }
-    
+
     private void createPanel() {
-    	setLayout(new BorderLayout());
+        setLayout(new BorderLayout());
         setBackground(UI.COLOR_BG);
+        setBorder(new EmptyBorder(12, 24, 14, 24));
 
-        JPanel mainContainer = new JPanel();
-        mainContainer.setLayout(new BoxLayout(mainContainer, BoxLayout.Y_AXIS));
-        mainContainer.setBackground(UI.COLOR_BG);
-        mainContainer.setBorder(new EmptyBorder(20, 40, 30, 40));
+        JPanel centeredWrapper = new JPanel(new BorderLayout()) {
+            @Override
+            public void doLayout() {
+                int w = getWidth();
+                int h = getHeight();
+                int targetW = Math.min(w, MAX_CONTENT_WIDTH);
+                int x = (w - targetW) / 2;
+                if (getComponentCount() > 0) {
+                    getComponent(0).setBounds(x, 0, targetW, h);
+                }
+            }
+        };
+        centeredWrapper.setOpaque(false);
 
-        // 1. 상단 추천 상영작 배너 (기본순 1번 영화 또는 전달받은 featuredDetail 사용)
-        mainContainer.add(createHeroBanner());
-        mainContainer.add(Box.createVerticalStrut(20));
+        JPanel innerContent = new JPanel(new BorderLayout());
+        innerContent.setOpaque(false);
 
-        // 2. 빠른예매 영역
-        mainContainer.add(createQuickBookingBar());
-        mainContainer.add(Box.createVerticalStrut(25));
+        JPanel topSection = new JPanel(new BorderLayout(0, 10));
+        topSection.setOpaque(false);
+        topSection.setBorder(new EmptyBorder(0, 0, 12, 0));
 
-        // 3. 현재 상영작 헤더 및 최대 5개 영화 카드 목록
-        mainContainer.add(createMovieListSection());
+        topSection.add(createHeroBanner(), BorderLayout.CENTER);
+        topSection.add(createQuickBookingBar(), BorderLayout.SOUTH);
 
-        JScrollPane scrollPane = new JScrollPane(mainContainer);
-        scrollPane.setBorder(null);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        add(scrollPane, BorderLayout.CENTER);
+        innerContent.add(topSection, BorderLayout.NORTH);
+        innerContent.add(createMovieListSection(), BorderLayout.CENTER);
+
+        centeredWrapper.add(innerContent);
+        add(centeredWrapper, BorderLayout.CENTER);
+
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                int w = getWidth();
+                if (w > 0) {
+                    int desiredCols = (w < COMPACT_WIDTH_THRESHOLD) ? 2 : 5;
+                    rebuildMovieCards(desiredCols);
+                }
+                revalidate();
+            }
+        });
     }
     
     private JPanel createHeroBanner() {
         heroBanner = new HeroBannerPanel();
-        
-        // 예매 버튼이나 상세 버튼 이벤트 연결
-//        heroBanner.getReserveButton().addActionListener(e -> { ... });
-        
+
+        // 듄 - 치이카와 - 폴2 - 최종면접 - 라라랜드 순서로 배너 목록 구성
+        List<String> heroOrder = List.of("듄", "치이카와", "폴2", "최종면접", "라라랜드");
+        heroMovies.clear();
+        for (String keyword : heroOrder) {
+            movies.stream()
+                    .filter(m -> m.title() != null && m.title().contains(keyword))
+                    .findFirst()
+                    .ifPresent(heroMovies::add);
+        }
+        // 혹시 매칭되지 않은 영화가 있으면 뒤에 추가
+        for (MovieSummary m : movies) {
+            if (!heroMovies.contains(m)) {
+                heroMovies.add(m);
+            }
+        }
+
+        if (!heroMovies.isEmpty()) {
+            // 버튼 클릭 시 항상 현재 배너에 표시된 영화 기준으로 동작
+            heroBanner.getReserveButton().addActionListener(e -> {
+                MovieSummary current = heroMovies.get(currentHeroIndex);
+                triggerBookMovie(current);
+            });
+            heroBanner.getDetailButton().addActionListener(e -> {
+                MovieSummary current = heroMovies.get(currentHeroIndex);
+                String synopsis = synopsisCache.getOrDefault(current.movieId(), "");
+                if (synopsis.isEmpty() && detailFetcher != null) {
+                    MovieDetail detail = detailFetcher.apply(current);
+                    if (detail != null && detail.synopsis() != null) {
+                        synopsis = detail.synopsis();
+                        synopsisCache.put(current.movieId(), synopsis);
+                    }
+                }
+                showHeroDetailDialog(current, synopsis);
+            });
+
+            // 5편 줄거리 API 비동기 미리 불러오기
+            preloadHeroSynopses();
+
+            // 첫 번째 영화(듄) 즉시 표시
+            applyHeroMovie(0);
+
+            // 5초마다 다음 영화로 자동 전환
+            if (heroMovies.size() > 1) {
+                heroSlideTimer = new Timer(5000, e -> {
+                    int nextIdx = (currentHeroIndex + 1) % heroMovies.size();
+                    applyHeroMovie(nextIdx);
+                });
+                heroSlideTimer.start();
+            }
+        }
+
         return heroBanner;
     }
 
-//    // 나중에 로그인하거나 예매 내역 알고리즘이 돌았을 때 호출
-//    public void refreshBanner(Movie recommendedMovie) {
-//        heroBanner.updateBannerWithFade(recommendedMovie);
-//    }
+    private void preloadHeroSynopses() {
+        if (detailFetcher == null) return;
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                for (MovieSummary m : heroMovies) {
+                    if (!synopsisCache.containsKey(m.movieId())) {
+                        MovieDetail detail = detailFetcher.apply(m);
+                        if (detail != null && detail.synopsis() != null) {
+                            synopsisCache.put(m.movieId(), detail.synopsis());
+                        }
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                // 현재 화면에 띄워진 영화의 줄거리도 즉시 반영
+                if (!heroMovies.isEmpty()) {
+                    applyHeroMovie(currentHeroIndex);
+                }
+            }
+        }.execute();
+    }
+
+    private void applyHeroMovie(int index) {
+        if (heroMovies.isEmpty()) return;
+        currentHeroIndex = index;
+        MovieSummary movie = heroMovies.get(index);
+
+        String ratingText = movie.rating().endsWith("관람가") || "전체".equals(movie.rating())
+                ? ("전체".equals(movie.rating()) ? "전체 관람가" : movie.rating())
+                : movie.rating() + " 관람가";
+        String runtimeText = movie.runtimeMinutes() + "분";
+        String synopsisText = synopsisCache.getOrDefault(movie.movieId(), "");
+
+        // 듄만 전용 hero 이미지 사용, 나머지는 null 전달 시 우측 2/3 영역에 제목 텍스트 표시
+        String heroImagePath = (movie.title() != null && movie.title().contains("듄"))
+                ? "/movies/dune-hero.jpg"
+                : null;
+
+        heroBanner.updateBannerData(
+                movie.title(),
+                ratingText,
+                movie.genre(),
+                runtimeText,
+                synopsisText,
+                heroImagePath
+        );
+    }
 
     private JPanel createQuickBookingBar() {
         RoundedPanel quickBar = new RoundedPanel(12, Color.WHITE);
-        quickBar.setLayout(new BorderLayout(20, 0));
-        quickBar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 82));
-        quickBar.setPreferredSize(new Dimension(1050, 82));
-        quickBar.setBorder(new EmptyBorder(14, 25, 14, 25));
+        quickBar.setLayout(new BorderLayout(16, 0));
+        quickBar.setPreferredSize(new Dimension(0, 66));
+        quickBar.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(UI.COLOR_BORDER, 1, true),
+                new EmptyBorder(9, 20, 9, 20)
+        ));
 
         JLabel title = new JLabel("빠른예매");
-        title.setFont(new Font("Malgun Gothic", Font.BOLD, 16));
+        title.setFont(new Font(UI.FONT, Font.BOLD, 15));
         title.setForeground(UI.COLOR_TEXT_MAIN);
         quickBar.add(title, BorderLayout.WEST);
 
-        JPanel centerFields = new JPanel(new GridLayout(1, 3, 15, 0));
+        // 시안 비율 반영: 영화(0.46) > 관람일(0.30) > 시간대(0.24)
+        JPanel centerFields = new JPanel(new GridBagLayout());
         centerFields.setOpaque(false);
 
         String[] movieTitles = movies.stream()
                 .map(MovieSummary::title)
                 .toArray(String[]::new);
         JComboBox<String> movieCombo = new JComboBox<>(movieTitles);
-        JComboBox<String> dateCombo = new JComboBox<>(new String[]{
-                "11월 27일 (금)", "11월 28일 (토)", "11월 29일 (일)"
-        });
-        JComboBox<String> timeCombo = new JComboBox<>(new String[]{
-                "전체", "조조 (06:00~)", "일반 (10:00~)", "심야 (23:00~)"
-        });
 
-        centerFields.add(createLabeledCombo("영화", movieCombo));
-        centerFields.add(createLabeledCombo("관람일", dateCombo));
-        centerFields.add(createLabeledCombo("시간대", timeCombo));
+        // QuickBookingPanel과 동일한 Asia/Seoul 기준 오늘부터 3일 동적 생성
+        ZoneId cinemaZone = ZoneId.of("Asia/Seoul");
+        DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
+        LocalDate today = LocalDate.now(cinemaZone);
+
+        List<LocalDate> dateOptions = new ArrayList<>();
+        String[] dateLabels = new String[3];
+        for (int i = 0; i < 3; i++) {
+            LocalDate d = today.plusDays(i);
+            dateOptions.add(d);
+            dateLabels[i] = d.format(dateFmt);
+        }
+        JComboBox<String> dateCombo = new JComboBox<>(dateLabels);
+
+        String[] timeLabels = {"전체", "오전", "오후", "저녁", "심야"};
+        TimeBand[] timeBands = {
+                TimeBand.ALL, TimeBand.MORNING, TimeBand.AFTERNOON, TimeBand.EVENING, TimeBand.LATE
+        };
+        JComboBox<String> timeCombo = new JComboBox<>(timeLabels);
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridy = 0;
+        gbc.fill = GridBagConstraints.BOTH;
+        gbc.weighty = 1.0;
+
+        gbc.gridx = 0;
+        gbc.weightx = 0.46;
+        gbc.insets = new Insets(0, 0, 0, 12);
+        centerFields.add(createLabeledCombo("영화", movieCombo), gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 0.30;
+        gbc.insets = new Insets(0, 0, 0, 12);
+        centerFields.add(createLabeledCombo("관람일", dateCombo), gbc);
+
+        gbc.gridx = 2;
+        gbc.weightx = 0.24;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        centerFields.add(createLabeledCombo("시간대", timeCombo), gbc);
 
         quickBar.add(centerFields, BorderLayout.CENTER);
 
         JPanel rightBtnBox = new JPanel(new GridBagLayout());
         rightBtnBox.setOpaque(false);
-        JButton searchBtn = createStyledButton("회차 조회", UI.COLOR_PRIMARY, Color.WHITE);
-        searchBtn.setPreferredSize(new Dimension(110, 38));
+        JButton searchBtn = createStyledButton("회차 조회", UI.COLOR_RED_BTN, Color.WHITE);
+        searchBtn.setPreferredSize(new Dimension(100, 34));
         searchBtn.addActionListener(e -> {
-            int idx = movieCombo.getSelectedIndex();
-            if (idx >= 0 && idx < movies.size()) {
-                triggerBookMovie(movies.get(idx));
+            int movieIdx = movieCombo.getSelectedIndex();
+            int dateIdx = dateCombo.getSelectedIndex();
+            int timeIdx = timeCombo.getSelectedIndex();
+
+            if (movieIdx >= 0 && movieIdx < movies.size()) {
+                MovieSummary chosenMovie = movies.get(movieIdx);
+                LocalDate chosenDate = (dateIdx >= 0 && dateIdx < dateOptions.size())
+                        ? dateOptions.get(dateIdx) : today;
+                TimeBand chosenBand = (timeIdx >= 0 && timeIdx < timeBands.length)
+                        ? timeBands[timeIdx] : TimeBand.ALL;
+
+                if (onQuickSearch != null) {
+                    onQuickSearch.onQuickSearch(chosenMovie, chosenDate, chosenBand);
+                } else {
+                    triggerBookMovie(chosenMovie);
+                }
             }
         });
         rightBtnBox.add(searchBtn);
@@ -159,15 +357,17 @@ public class HomePanel extends JPanel {
     }
 
     private JPanel createLabeledCombo(String labelText, JComboBox<String> comboBox) {
-        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        JPanel panel = new JPanel(new BorderLayout(0, 2));
         panel.setOpaque(false);
+        panel.setMinimumSize(new Dimension(0, 0));
 
         JLabel label = new JLabel(labelText);
-        label.setFont(new Font("Malgun Gothic", Font.PLAIN, 11));
+        label.setFont(new Font(UI.FONT, Font.PLAIN, 11));
         label.setForeground(UI.COLOR_TEXT_SUB);
 
-        comboBox.setFont(new Font("Malgun Gothic", Font.PLAIN, 13));
+        comboBox.setFont(new Font(UI.FONT, Font.PLAIN, 12));
         comboBox.setBackground(Color.WHITE);
+        comboBox.setMinimumSize(new Dimension(0, 26));
 
         panel.add(label, BorderLayout.NORTH);
         panel.add(comboBox, BorderLayout.CENTER);
@@ -175,20 +375,24 @@ public class HomePanel extends JPanel {
     }
 
     private JPanel createMovieListSection() {
-        JPanel section = new JPanel(new BorderLayout(0, 14));
+        JPanel section = new JPanel(new BorderLayout(0, 8));
         section.setOpaque(false);
+        section.setMinimumSize(new Dimension(0, 0));
 
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
 
         JLabel sectionTitle = new JLabel("현재 상영작");
-        sectionTitle.setFont(new Font("맑은 고딕", Font.BOLD, 18));
+        sectionTitle.setFont(new Font(UI.FONT, Font.BOLD, 16));
         sectionTitle.setForeground(UI.COLOR_TEXT_MAIN);
 
         JButton allMoviesBtn = new JButton("전체 영화");
-        allMoviesBtn.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        allMoviesBtn.setFont(new Font(UI.FONT, Font.PLAIN, 12));
+        allMoviesBtn.setForeground(UI.COLOR_TEXT_MAIN);
         allMoviesBtn.setBackground(Color.WHITE);
         allMoviesBtn.setFocusPainted(false);
+        allMoviesBtn.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
+        allMoviesBtn.setPreferredSize(new Dimension(76, 28));
         allMoviesBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
 
         allMoviesBtn.addActionListener(e -> {
@@ -202,30 +406,60 @@ public class HomePanel extends JPanel {
 
         section.add(header, BorderLayout.NORTH);
 
-        JPanel cardsGrid = new JPanel(new GridLayout(1, 5, 20, 0));
+        cardsGrid = new ScrollableGridPanel();
         cardsGrid.setOpaque(false);
+        cardsGrid.setMinimumSize(new Dimension(0, 0));
+
+        cardsScrollPane = new JScrollPane(cardsGrid);
+        cardsScrollPane.setBorder(null);
+        cardsScrollPane.setOpaque(false);
+        cardsScrollPane.getViewport().setOpaque(false);
+        cardsScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        cardsScrollPane.getVerticalScrollBar().setUnitIncrement(16);
+
+        rebuildMovieCards(5);
+
+        section.add(cardsScrollPane, BorderLayout.CENTER);
+
+        return section;
+    }
+
+    private void rebuildMovieCards(int columns) {
+        if (cardsGrid == null || currentColumns == columns) {
+            return;
+        }
+        currentColumns = columns;
+        cardsGrid.removeAll();
 
         List<MovieSummary> topMovies = movies.stream()
                 .limit(5)
                 .collect(Collectors.toList());
 
-        for (MovieSummary movie : topMovies) {
-            cardsGrid.add(createMovieCard(movie));
+        if (columns == 5) {
+            cardsGrid.setLayout(new GridLayout(1, 5, 14, 0));
+            cardsScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_NEVER);
+        } else {
+            cardsGrid.setLayout(new GridLayout(0, 2, 14, 14));
+            cardsScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         }
 
-        section.add(cardsGrid, BorderLayout.CENTER);
+        for (MovieSummary movie : topMovies) {
+            JPanel card = createMovieCard(movie);
+            if (columns == 2) {
+                card.setPreferredSize(new Dimension(0, 290));
+            }
+            cardsGrid.add(card);
+        }
 
-        return section;
+        cardsGrid.revalidate();
+        cardsGrid.repaint();
     }
 
     private JPanel createMovieCard(MovieSummary movie) {
-        RoundedPanel card = new RoundedPanel(14, Color.WHITE);
+        RoundedPanel card = new RoundedPanel(12, Color.WHITE);
         card.setLayout(new BorderLayout());
-
-        card.setBorder(BorderFactory.createCompoundBorder(
-                new LineBorder(new Color(224, 227, 234), 1, true),
-                new EmptyBorder(0, 0, 14, 0)
-        ));
+        card.setMinimumSize(new Dimension(0, 0));
+        card.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
 
         // 포스터 이미지
         URL posterUrl = movie.posterRef() == null
@@ -236,61 +470,38 @@ public class HomePanel extends JPanel {
                 ? new ImageIcon(posterUrl)
                 : new ImageIcon();
 
-        JPanel posterPanel = new JPanel(
-                new FlowLayout(FlowLayout.LEFT, 10, 10)
-        ) {
+        // 상단 포스터 영역 (BorderLayout.CENTER로 배치해 창 크기에 따라 높이가 유연하게 조절됨)
+        JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)) {
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
 
                 Graphics2D g2 = (Graphics2D) g.create();
-
                 g2.setRenderingHint(
                         RenderingHints.KEY_ANTIALIASING,
                         RenderingHints.VALUE_ANTIALIAS_ON
                 );
-
                 g2.setRenderingHint(
                         RenderingHints.KEY_INTERPOLATION,
                         RenderingHints.VALUE_INTERPOLATION_BILINEAR
                 );
 
-                Shape clip = new RoundRectangle2D.Double(
-                        0, 0, getWidth(), getHeight(), 14, 14
-                );
+                int w = getWidth();
+                int h = getHeight();
 
+                // 상단 모서리만 둥글게 클리핑
+                Shape clip = new RoundRectangle2D.Double(0, 0, w, h + 12, 12, 12);
                 g2.clip(clip);
 
                 if (posterIcon.getIconWidth() > 0) {
-                    Image image = posterIcon.getImage();
-
-                    int imageWidth = posterIcon.getIconWidth();
-                    int imageHeight = posterIcon.getIconHeight();
-
-                    double scale = Math.min(
-                            (double) getWidth() / imageWidth,
-                            (double) getHeight() / imageHeight
-                    );
-
-                    int drawWidth = (int) (imageWidth * scale);
-                    int drawHeight = (int) (imageHeight * scale);
-
-                    int x = (getWidth() - drawWidth) / 2;
-                    int y = (getHeight() - drawHeight) / 2;
-
-                    g2.drawImage(
-                            image,
-                            x, y,
-                            drawWidth, drawHeight,
-                            null
-                    );
+                    UI.drawImageCover(g2, posterIcon.getImage(), w, h);
                 } else {
                     g2.setColor(new Color(45, 52, 64));
-                    g2.fillRect(0, 0, getWidth(), getHeight());
+                    g2.fillRect(0, 0, w, h);
 
                     g2.setColor(Color.WHITE);
-                    g2.setFont(new Font("맑은 고딕", Font.BOLD, 14));
-                    g2.drawString(movie.title(), 14, getHeight() / 2);
+                    g2.setFont(new Font(UI.FONT, Font.BOLD, 13));
+                    g2.drawString(movie.title(), 12, h / 2);
                 }
 
                 g2.dispose();
@@ -298,100 +509,78 @@ public class HomePanel extends JPanel {
         };
 
         posterPanel.setOpaque(false);
-        posterPanel.setPreferredSize(new Dimension(160, 240));
+        posterPanel.setMinimumSize(new Dimension(0, 60));
+        posterPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        posterPanel.setToolTipText("클릭하여 상세정보 보기");
+        posterPanel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                String synopsis = "";
+                if (detailFetcher != null) {
+                    MovieDetail detail = detailFetcher.apply(movie);
+                    if (detail != null) {
+                        synopsis = detail.synopsis();
+                    }
+                }
+                showHeroDetailDialog(movie, synopsis);
+            }
+        });
 
         // 관람등급 배지
-        RoundedPanel badge = new RoundedPanel(
-                6,
-                new Color(25, 28, 36, 210)
-        );
-
+        RoundedPanel badge = new RoundedPanel(6, new Color(25, 28, 36, 215));
         badge.setLayout(new GridBagLayout());
-        badge.setBorder(new EmptyBorder(3, 8, 3, 8));
+        badge.setBorder(new EmptyBorder(2, 6, 2, 6));
 
         JLabel badgeText = new JLabel(movie.rating());
-        badgeText.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+        badgeText.setFont(new Font(UI.FONT, Font.BOLD, 10));
         badgeText.setForeground(Color.WHITE);
 
         badge.add(badgeText);
         posterPanel.add(badge);
 
-        // 영화 정보
-        JPanel infoPanel = new JPanel();
-        infoPanel.setLayout(new BoxLayout(infoPanel, BoxLayout.Y_AXIS));
-        infoPanel.setOpaque(false);
-        infoPanel.setBorder(new EmptyBorder(12, 14, 10, 14));
+        // 하단 고정 정보 + 단일 '예매' 버튼 (절대 잘리지 않도록 BorderLayout.SOUTH에 배치)
+        JPanel bottomWrapper = new JPanel();
+        bottomWrapper.setLayout(new BoxLayout(bottomWrapper, BoxLayout.Y_AXIS));
+        bottomWrapper.setOpaque(false);
+        bottomWrapper.setBorder(new EmptyBorder(8, 10, 10, 10));
 
-        JLabel titleLabel = new JLabel(
-                "<html><div style='width:165px;'>"
-                        + movie.title()
-                        + "</div></html>"
-        );
-
-        titleLabel.setFont(new Font("맑은 고딕", Font.BOLD, 15));
+        JLabel titleLabel = new JLabel(movie.title());
+        titleLabel.setFont(new Font(UI.FONT, Font.BOLD, 13));
         titleLabel.setForeground(UI.COLOR_TEXT_MAIN);
         titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        titleLabel.setPreferredSize(new Dimension(190, 42));
-        titleLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
-        titleLabel.setVerticalAlignment(SwingConstants.TOP);
+        titleLabel.setMinimumSize(new Dimension(0, 18));
+        titleLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
 
         JLabel genreRuntimeLabel = new JLabel(
-                movie.genre() + " · " + movie.runtimeMinutes() + "분"
+                movie.genre() + "  /  " + movie.runtimeMinutes() + "분"
         );
-
-        genreRuntimeLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        genreRuntimeLabel.setFont(new Font(UI.FONT, Font.PLAIN, 11));
         genreRuntimeLabel.setForeground(UI.COLOR_TEXT_SUB);
         genreRuntimeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        genreRuntimeLabel.setMinimumSize(new Dimension(0, 16));
+        genreRuntimeLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
 
-        infoPanel.add(titleLabel);
-        infoPanel.add(Box.createVerticalStrut(6));
-        infoPanel.add(genreRuntimeLabel);
-
-        // 상세정보 / 예매 버튼
-        JPanel btnPanel = new JPanel(new GridLayout(1, 2, 8, 0));
-        btnPanel.setOpaque(false);
-        btnPanel.setBorder(new EmptyBorder(4, 14, 0, 14));
-
-        JButton detailBtn = createCardButton(
-                "상세정보",
-                Color.WHITE,
-                UI.COLOR_TEXT_MAIN,
-                new Color(224, 227, 234)
-        );
-
-        detailBtn.addActionListener(e -> {
-            String synopsis = "";
-
-            if (detailFetcher != null) {
-                MovieDetail detail = detailFetcher.apply(movie);
-
-                if (detail != null) {
-                    synopsis = detail.synopsis();
-                }
-            }
-
-            showHeroDetailDialog(movie, synopsis);
-        });
-
-        JButton bookBtn = createCardButton(
-                "예매",
-                UI.COLOR_RED_BTN,
-                Color.WHITE,
-                UI.COLOR_RED_BTN
-        );
-
+        JButton bookBtn = new JButton("예매");
+        bookBtn.setFont(new Font(UI.FONT, Font.BOLD, 12));
+        bookBtn.setBackground(Color.WHITE);
+        bookBtn.setForeground(UI.COLOR_TEXT_MAIN);
+        bookBtn.setFocusPainted(false);
+        bookBtn.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
+        bookBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        bookBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bookBtn.setMinimumSize(new Dimension(0, 28));
+        bookBtn.setPreferredSize(new Dimension(0, 28));
+        bookBtn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
         bookBtn.addActionListener(e -> triggerBookMovie(movie));
 
-        btnPanel.add(detailBtn);
-        btnPanel.add(bookBtn);
+        bottomWrapper.add(titleLabel);
+        bottomWrapper.add(Box.createVerticalStrut(3));
+        bottomWrapper.add(genreRuntimeLabel);
+        bottomWrapper.add(Box.createVerticalStrut(8));
+        bottomWrapper.add(bookBtn);
 
-        JPanel bottomWrapper = new JPanel(new BorderLayout());
-        bottomWrapper.setOpaque(false);
-        bottomWrapper.add(infoPanel, BorderLayout.CENTER);
-        bottomWrapper.add(btnPanel, BorderLayout.SOUTH);
-
-        card.add(posterPanel, BorderLayout.NORTH);
-        card.add(bottomWrapper, BorderLayout.CENTER);
+        card.add(posterPanel, BorderLayout.CENTER);
+        card.add(bottomWrapper, BorderLayout.SOUTH);
 
         return card;
     }
@@ -550,6 +739,33 @@ public class HomePanel extends JPanel {
         btn.setBorder(new LineBorder(borderColor, 1, true));
 
         return btn;
+    }
+
+    private class ScrollableGridPanel extends JPanel implements Scrollable {
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 60;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true; // 창 가로가 줄어들면 cardsGrid 가로도 즉시 같이 줄어듦
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return currentColumns == 5; // 5열일 때는 창 세로에도 꽉 차게 같이 줄어듦
+        }
     }
 
     static class RoundedPanel extends JPanel {

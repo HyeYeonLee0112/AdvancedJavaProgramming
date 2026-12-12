@@ -4,6 +4,18 @@ import cinema.client.UI;
 import cinema.client.booking.PaymentPanel.PaymentResult;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
 import cinema.dto.movie.ShowtimeSummary;
+import cinema.client.transport.BookingClient;
+import cinema.dto.booking.AudienceCounts;
+import cinema.dto.booking.BookingDetail.BookedSeat;
+import cinema.dto.booking.BookingDetail.BookingStatus;
+import cinema.dto.booking.BookingDetail.BookingSummary;
+import cinema.dto.booking.BookingDetailResult;
+import cinema.dto.booking.BookingErrorCode;
+import cinema.dto.booking.CancelBookingResult;
+import cinema.dto.booking.MyBookingsResult;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
@@ -25,39 +37,16 @@ public class BookingHistoryPanel extends JPanel {
             DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN);
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm");
-
-    public static class BookingRecord {
-        private final PaymentResult paymentResult;
-        private boolean canceled;
-
-        public BookingRecord(PaymentResult paymentResult) {
-            this.paymentResult = paymentResult;
-            this.canceled = false;
-        }
-
-        public PaymentResult paymentResult() {
-            return paymentResult;
-        }
-
-        public boolean isCanceled() {
-            return canceled;
-        }
-
-        public void cancel() {
-            this.canceled = true;
-        }
-
-        public String statusText() {
-            return canceled ? "취소 완료" : "예매 완료";
-        }
-    }
-
-    private final BiConsumer<Long, List<String>> onReleaseSeats;
-    private final List<BookingRecord> records = new ArrayList<>();
+    
+    private final BookingClient bookingClient;
+    private final Supplier<String> sessionTokenSupplier;
+    private final Runnable onSessionExpired;
+    private final List<BookingSummary> bookings = new ArrayList<>();
 
     // 좌측 테이블
     private DefaultTableModel tableModel;
     private JTable bookingTable;
+    private JLabel statusBannerLabel;
 
     // 우측 선택 요약 UI
     private final JLabel selectedMovieTitleLabel = new JLabel("예매를 선택해 주세요");
@@ -68,21 +57,95 @@ public class BookingHistoryPanel extends JPanel {
     private final JButton detailButton = new JButton("상세 보기");
     private final JButton cancelButton = new JButton("예매 취소");
 
-    public BookingHistoryPanel(BiConsumer<Long, List<String>> onReleaseSeats) {
-        this.onReleaseSeats = onReleaseSeats;
+    private boolean isRequestInFlight = false;
+
+    public BookingHistoryPanel(
+            BookingClient bookingClient,
+            Supplier<String> sessionTokenSupplier,
+            Runnable onSessionExpired
+    ) {
+        this.bookingClient = bookingClient;
+        this.sessionTokenSupplier = sessionTokenSupplier;
+        this.onSessionExpired = onSessionExpired;
         createPanel();
     }
 
-    /**
-     * PaymentPanel에서 결제 완료 시 호출하여 내역에 추가
-     */
-    public void addBooking(PaymentResult paymentResult) {
-        if (paymentResult == null) {
+    public void loadMyBookings() {
+        loadMyBookings(null);
+    }
+
+    private void loadMyBookings(String keepBookingNumber) {
+        String token = sessionTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            clearBookings();
             return;
         }
-        BookingRecord record = new BookingRecord(paymentResult);
-        records.add(0, record); // 최신 예매가 맨 위로 오도록 추가
-        refreshTable(0);
+        if (isRequestInFlight) {
+            return;
+        }
+        setBusy(true, "예매 내역을 불러오는 중입니다...");
+
+        new SwingWorker<MyBookingsResult, Void>() {
+            @Override
+            protected MyBookingsResult doInBackground() {
+                return bookingClient.listMyBookings(token);
+            }
+
+            @Override
+            protected void done() {
+                setBusy(false, null);
+                MyBookingsResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = MyBookingsResult.failure(BookingErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = MyBookingsResult.failure(BookingErrorCode.SERVER_ERROR);
+                }
+
+                if (!result.success()) {
+                    if (result.errorCode() == BookingErrorCode.SESSION_EXPIRED) {
+                        clearBookings();
+                        JOptionPane.showMessageDialog(
+                                BookingHistoryPanel.this,
+                                "로그인 세션이 만료되었습니다. 다시 로그인해 주세요.",
+                                "세션 만료",
+                                JOptionPane.WARNING_MESSAGE
+                        );
+                        if (onSessionExpired != null) {
+                            onSessionExpired.run();
+                        }
+                        return;
+                    }
+                    showErrorDialog("예매 내역 조회 실패", toErrorMessage(result.errorCode()));
+                    return;
+                }
+
+                bookings.clear();
+                bookings.addAll(result.bookings());
+
+                int selectIndex = 0;
+                if (keepBookingNumber != null) {
+                    for (int i = 0; i < bookings.size(); i++) {
+                        if (keepBookingNumber.equals(bookings.get(i).bookingNumber())) {
+                            selectIndex = i;
+                            break;
+                        }
+                    }
+                }
+                refreshTable(selectIndex);
+            }
+        }.execute();
+    }
+
+    public void clearBookings() {
+        bookings.clear();
+        tableModel.setRowCount(0);
+        if (statusBannerLabel != null) {
+            statusBannerLabel.setText(" ");
+        }
+        updateSummaryPanel(null);
     }
 
     // =====================================================
@@ -105,7 +168,7 @@ public class BookingHistoryPanel extends JPanel {
         add(body, BorderLayout.CENTER);
         updateSummaryPanel(null);
     }
-
+    
     private JPanel createHeaderBar() {
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
@@ -119,7 +182,7 @@ public class BookingHistoryPanel extends JPanel {
         title.setForeground(UI.COLOR_TEXT_MAIN);
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel subtitle = new JLabel("로그인한 회원의 예매를 조회하거나 취소할 수 있습니다.");
+        JLabel subtitle = new JLabel("예매를 조회하거나 취소할 수 있습니다.");
         subtitle.setFont(UI.FONT_BODY);
         subtitle.setForeground(UI.COLOR_TEXT_SUB);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -128,7 +191,12 @@ public class BookingHistoryPanel extends JPanel {
         titleBox.add(Box.createVerticalStrut(4));
         titleBox.add(subtitle);
 
+        statusBannerLabel = new JLabel(" ");
+        statusBannerLabel.setFont(UI.FONT_BODY);
+        statusBannerLabel.setForeground(UI.COLOR_TEXT_SUB);
+
         header.add(titleBox, BorderLayout.WEST);
+        header.add(statusBannerLabel, BorderLayout.EAST);
         return header;
     }
 
@@ -213,12 +281,12 @@ public class BookingHistoryPanel extends JPanel {
         for (int i = 0; i < bookingTable.getColumnCount(); i++) {
             bookingTable.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
         }
-
+        
         bookingTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 int row = bookingTable.getSelectedRow();
-                if (row >= 0 && row < records.size()) {
-                    updateSummaryPanel(records.get(row));
+                if (row >= 0 && row < bookings.size()) {
+                    updateSummaryPanel(bookings.get(row));
                 } else {
                     updateSummaryPanel(null);
                 }
@@ -232,10 +300,6 @@ public class BookingHistoryPanel extends JPanel {
         card.add(scrollPane, BorderLayout.CENTER);
         return card;
     }
-
-    // =====================================================
-    // 우측 선택한 예매 요약 패널
-    // =====================================================
 
     private JPanel createRightSummaryCard() {
         JPanel panel = new JPanel(new BorderLayout());
@@ -281,7 +345,6 @@ public class BookingHistoryPanel extends JPanel {
         top.add(Box.createVerticalStrut(14));
         top.add(selectedPaymentLabel);
 
-        // 하단 버튼 영역 ('상세 보기', '예매 취소')
         JPanel bottomRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         bottomRow.setOpaque(false);
 
@@ -293,9 +356,9 @@ public class BookingHistoryPanel extends JPanel {
         detailButton.setPreferredSize(new Dimension(88, 38));
         detailButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         detailButton.addActionListener(e -> {
-            BookingRecord selected = getSelectedRecord();
+            BookingSummary selected = getSelectedBooking();
             if (selected != null) {
-                showDetailDialogShell(selected);
+                openBookingDetail(selected.bookingNumber());
             }
         });
 
@@ -307,8 +370,8 @@ public class BookingHistoryPanel extends JPanel {
         cancelButton.setPreferredSize(new Dimension(88, 38));
         cancelButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         cancelButton.addActionListener(e -> {
-            BookingRecord selected = getSelectedRecord();
-            if (selected != null && !selected.isCanceled()) {
+            BookingSummary selected = getSelectedBooking();
+            if (selected != null && selected.status() == BookingStatus.ACTIVE) {
                 confirmAndCancelBooking(selected);
             }
         });
@@ -322,53 +385,43 @@ public class BookingHistoryPanel extends JPanel {
         return panel;
     }
 
-    // =====================================================
-    // 데이터 갱신 & 취소 확인(JOptionPane) & 상세보기(JDialog 껍데기)
-    // =====================================================
-
     private void refreshTable(int selectIndex) {
         tableModel.setRowCount(0);
 
-        for (BookingRecord record : records) {
-            PaymentResult pay = record.paymentResult();
-            SeatSelectionResult sel = pay.selection();
-            ShowtimeSummary st = sel != null ? sel.showtime() : null;
-
-            String movieTitle = "-";
-            if (sel != null && sel.movie() != null) {
-                movieTitle = sel.movie().title();
-            } else if (st != null) {
-                movieTitle = st.title();
-            }
-
-            String dateStr = st != null ? st.startsAt().toLocalDate().format(DATE_FORMAT) : "-";
-            String timeStr = st != null ? st.startsAt().format(TIME_FORMAT) : "-";
-            int totalPeople = sel != null
-                    ? (sel.adultCount() + sel.youthCount() + sel.seniorCount() + sel.preferentialCount())
+        for (BookingSummary item : bookings) {
+            String dateStr = item.startsAt() != null ? item.startsAt().toLocalDate().format(DATE_FORMAT) : "-";
+            String timeStr = item.startsAt() != null ? item.startsAt().format(TIME_FORMAT) : "-";
+            AudienceCounts aud = item.audience();
+            int totalPeople = aud != null
+                    ? (aud.general() + aud.youth() + aud.senior() + aud.preferential())
                     : 0;
+            String statusText = item.status() == BookingStatus.CANCELLED ? "취소 완료" : "예매 완료";
 
             tableModel.addRow(new Object[]{
-                    pay.bookingNumber(),
-                    movieTitle,
+                    item.bookingNumber(),
+                    item.movieTitle(),
                     dateStr,
                     timeStr,
                     totalPeople + "명",
-                    record.statusText()
+                    statusText
             });
         }
 
-        if (!records.isEmpty() && selectIndex >= 0 && selectIndex < records.size()) {
-            bookingTable.setRowSelectionInterval(selectIndex, selectIndex);
-        } else {
+        if (bookings.isEmpty()) {
+            statusBannerLabel.setText("예매 내역이 없습니다.");
             updateSummaryPanel(null);
+        } else {
+            statusBannerLabel.setText("총 " + bookings.size() + "건");
+            int safeIndex = (selectIndex >= 0 && selectIndex < bookings.size()) ? selectIndex : 0;
+            bookingTable.setRowSelectionInterval(safeIndex, safeIndex);
         }
     }
 
-    private void updateSummaryPanel(BookingRecord record) {
-        if (record == null) {
-            selectedMovieTitleLabel.setText("예매를 선택해 주세요");
-            selectedShowtimeLabel.setText("왼쪽 목록에서 예매 내역을 선택하면");
-            selectedSeatsLabel.setText("상세 요약 정보가 여기에 표시됩니다.");
+    private void updateSummaryPanel(BookingSummary item) {
+        if (item == null) {
+            selectedMovieTitleLabel.setText(bookings.isEmpty() ? "예매 내역이 없습니다" : "예매를 선택해 주세요");
+            selectedShowtimeLabel.setText(bookings.isEmpty() ? "예매한 영화가 있으면 이곳에 표시됩니다." : "왼쪽 목록에서 예매 내역을 선택하면");
+            selectedSeatsLabel.setText(bookings.isEmpty() ? " " : "상세 요약 정보가 여기에 표시됩니다.");
             selectedPaymentLabel.setText(" ");
             detailButton.setEnabled(false);
             cancelButton.setEnabled(false);
@@ -376,32 +429,26 @@ public class BookingHistoryPanel extends JPanel {
             return;
         }
 
-        PaymentResult pay = record.paymentResult();
-        SeatSelectionResult sel = pay.selection();
-        ShowtimeSummary st = sel != null ? sel.showtime() : null;
+        selectedMovieTitleLabel.setText(item.movieTitle());
 
-        if (sel != null && sel.movie() != null) {
-            selectedMovieTitleLabel.setText(sel.movie().title());
-        } else if (st != null) {
-            selectedMovieTitleLabel.setText(st.title());
+        if (item.startsAt() != null) {
+            String dateStr = item.startsAt().toLocalDate().format(DATE_FORMAT);
+            String timeStr = item.startsAt().format(TIME_FORMAT);
+            selectedShowtimeLabel.setText(dateStr + "  /  " + timeStr + "  /  " + item.auditoriumName());
+        } else {
+            selectedShowtimeLabel.setText(item.auditoriumName());
         }
 
-        if (st != null) {
-            String dateStr = st.startsAt().toLocalDate().format(DATE_FORMAT);
-            String timeStr = st.startsAt().format(TIME_FORMAT);
-            selectedShowtimeLabel.setText(dateStr + "  /  " + timeStr + "  /  " + st.auditoriumName());
-        }
+        String seatsText = item.seats().stream()
+                .map(BookedSeat::seatName)
+                .collect(Collectors.joining(", "));
+        selectedSeatsLabel.setText(seatsText.isEmpty() ? "-" : seatsText);
 
-        if (sel != null) {
-            selectedSeatsLabel.setText(String.join(", ", sel.selectedSeats()));
-        }
+        boolean isCancelled = item.status() == BookingStatus.CANCELLED;
+        selectedPaymentLabel.setText(isCancelled ? "상태: 취소 완료" : "상태: 예매 완료 (상세 보기에서 결제정보 확인)");
 
-        selectedPaymentLabel.setText(
-                String.format("%,d원  /  %s", pay.paidAmount(), pay.paymentMethod())
-        );
-
-        detailButton.setEnabled(true);
-        if (record.isCanceled()) {
+        detailButton.setEnabled(!isRequestInFlight);
+        if (isCancelled || isRequestInFlight) {
             cancelButton.setEnabled(false);
             cancelButton.setBackground(UI.COLOR_DISABLED_BTN);
         } else {
@@ -410,26 +457,74 @@ public class BookingHistoryPanel extends JPanel {
         }
     }
 
-    private BookingRecord getSelectedRecord() {
+    private BookingSummary getSelectedBooking() {
         int row = bookingTable.getSelectedRow();
-        if (row < 0 || row >= records.size()) {
+        if (row < 0 || row >= bookings.size()) {
             return null;
         }
-        return records.get(row);
+        return bookings.get(row);
     }
 
-    private void confirmAndCancelBooking(BookingRecord record) {
-        PaymentResult pay = record.paymentResult();
-        SeatSelectionResult sel = pay.selection();
-        ShowtimeSummary st = sel != null ? sel.showtime() : null;
+    private void openBookingDetail(String bookingNumber) {
+        String token = sessionTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            handleSessionExpired();
+            return;
+        }
+        if (isRequestInFlight) {
+            return;
+        }
+        setBusy(true, "상세 정보를 조회하는 중입니다...");
 
-        String movieTitle = (sel != null && sel.movie() != null)
-                ? sel.movie().title()
-                : (st != null ? st.title() : "-");
-        String showtimeText = st != null
-                ? st.startsAt().toLocalDate().format(DATE_FORMAT) + "  " + st.startsAt().format(TIME_FORMAT)
+        new SwingWorker<BookingDetailResult, Void>() {
+            @Override
+            protected BookingDetailResult doInBackground() {
+                return bookingClient.getMyBooking(token, bookingNumber);
+            }
+
+            @Override
+            protected void done() {
+                setBusy(false, bookings.isEmpty() ? "예매 내역이 없습니다." : "총 " + bookings.size() + "건");
+                BookingDetailResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
+                }
+
+                if (!result.success()) {
+                    if (result.errorCode() == BookingErrorCode.SESSION_EXPIRED) {
+                        handleSessionExpired();
+                        return;
+                    }
+                    showErrorDialog("상세 조회 실패", toErrorMessage(result.errorCode()));
+                    if (result.errorCode() == BookingErrorCode.BOOKING_NOT_FOUND) {
+                        loadMyBookings();
+                    }
+                    return;
+                }
+
+                Window owner = SwingUtilities.getWindowAncestor(BookingHistoryPanel.this);
+                BookingDetailPanel dialog = new BookingDetailPanel(owner, result.booking());
+                dialog.setVisible(true);
+            }
+        }.execute();
+    }
+
+    private void confirmAndCancelBooking(BookingSummary item) {
+        String showtimeText = item.startsAt() != null
+                ? item.startsAt().toLocalDate().format(DATE_FORMAT) + "  " + item.startsAt().format(TIME_FORMAT)
                 : "";
-        String seatsText = sel != null ? String.join(", ", sel.selectedSeats()) : "";
+        String seatsText = item.seats().stream()
+                .map(BookedSeat::seatName)
+                .collect(Collectors.joining(", "));
+        AudienceCounts aud = item.audience();
+        int totalPeople = aud != null
+                ? (aud.general() + aud.youth() + aud.senior() + aud.preferential())
+                : 0;
 
         JPanel messagePanel = new JPanel();
         messagePanel.setLayout(new BoxLayout(messagePanel, BoxLayout.Y_AXIS));
@@ -441,12 +536,17 @@ public class BookingHistoryPanel extends JPanel {
         heading.setForeground(UI.COLOR_TEXT_MAIN);
         heading.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel infoLine = new JLabel(movieTitle + "  /  " + showtimeText);
+        JLabel infoLine = new JLabel(item.movieTitle() + "  /  " + showtimeText + "  /  " + item.auditoriumName());
         infoLine.setFont(new Font(UI.FONT, Font.BOLD, 13));
         infoLine.setForeground(UI.COLOR_TEXT_MAIN);
         infoLine.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel guideLine = new JLabel("취소하면 " + seatsText + " 좌석을 다시 선택할 수 있습니다.");
+        JLabel seatLine = new JLabel(totalPeople + "명  (" + seatsText + ")");
+        seatLine.setFont(UI.FONT_BODY);
+        seatLine.setForeground(UI.COLOR_TEXT_MAIN);
+        seatLine.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel guideLine = new JLabel("선택한 예매의 모든 좌석이 취소됩니다.");
         guideLine.setFont(UI.FONT_BODY);
         guideLine.setForeground(UI.COLOR_TEXT_SUB);
         guideLine.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -455,6 +555,8 @@ public class BookingHistoryPanel extends JPanel {
         messagePanel.add(Box.createVerticalStrut(10));
         messagePanel.add(infoLine);
         messagePanel.add(Box.createVerticalStrut(4));
+        messagePanel.add(seatLine);
+        messagePanel.add(Box.createVerticalStrut(6));
         messagePanel.add(guideLine);
 
         Object[] options = {"돌아가기", "예매 취소"};
@@ -470,35 +572,155 @@ public class BookingHistoryPanel extends JPanel {
         );
 
         if (choice == 1) {
-            record.cancel();
-
-            // 해당 회차의 좌석 다시 선택 가능하도록 복구
-            if (st != null && sel != null && onReleaseSeats != null) {
-                onReleaseSeats.accept(st.showtimeId(), sel.selectedSeats());
-            }
-
-            int currentRow = bookingTable.getSelectedRow();
-            refreshTable(currentRow);
+            executeCancelBooking(item.bookingNumber());
         }
     }
 
-    /**
-     * 상세 보기 JDialog 껍데기 (추후 구현)
-     */
-    private void showDetailDialogShell(BookingRecord record) {
-        Window owner = SwingUtilities.getWindowAncestor(this);
-        JDialog dialog = new JDialog(owner, "예매 상세 정보", Dialog.ModalityType.APPLICATION_MODAL);
-        dialog.setSize(420, 320);
-        dialog.setLocationRelativeTo(this);
-        dialog.setLayout(new BorderLayout());
+    private void executeCancelBooking(String bookingNumber) {
+        String token = sessionTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            handleSessionExpired();
+            return;
+        }
+        if (isRequestInFlight) {
+            return;
+        }
+        setBusy(true, "예매를 취소하는 중입니다...");
 
-        JLabel placeholder = new JLabel(
-                "예매번호 " + record.paymentResult().bookingNumber() + " 상세 화면 (추후 구현)",
-                SwingConstants.CENTER
+        new SwingWorker<CancelBookingResult, Void>() {
+            @Override
+            protected CancelBookingResult doInBackground() {
+                return bookingClient.cancelBooking(token, bookingNumber);
+            }
+
+            @Override
+            protected void done() {
+                setBusy(false, bookings.isEmpty() ? "예매 내역이 없습니다." : "총 " + bookings.size() + "건");
+                CancelBookingResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = CancelBookingResult.failure(BookingErrorCode.SERVER_ERROR);
+                }
+
+                if (result.success()) {
+                    JOptionPane.showMessageDialog(
+                            BookingHistoryPanel.this,
+                            "예매가 취소되었습니다.",
+                            "예매 취소 완료",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    loadMyBookings(bookingNumber);
+                    return;
+                }
+
+                if (result.errorCode() == BookingErrorCode.SESSION_EXPIRED) {
+                    handleSessionExpired();
+                    return;
+                }
+
+                if (result.errorCode() == BookingErrorCode.NETWORK_ERROR
+                        || result.errorCode() == BookingErrorCode.REQUEST_TIMEOUT) {
+                    verifyCancelAfterTimeout(token, bookingNumber);
+                    return;
+                }
+
+                showErrorDialog("예매 취소 실패", toErrorMessage(result.errorCode()));
+                if (result.errorCode() == BookingErrorCode.BOOKING_NOT_FOUND
+                        || result.errorCode() == BookingErrorCode.SHOWTIME_CLOSED) {
+                    loadMyBookings(bookingNumber);
+                }
+            }
+        }.execute();
+    }
+
+    private void verifyCancelAfterTimeout(String token, String bookingNumber) {
+        setBusy(true, "취소 처리 여부를 다시 확인하는 중입니다...");
+
+        new SwingWorker<BookingDetailResult, Void>() {
+            @Override
+            protected BookingDetailResult doInBackground() {
+                return bookingClient.getMyBooking(token, bookingNumber);
+            }
+
+            @Override
+            protected void done() {
+                setBusy(false, bookings.isEmpty() ? "예매 내역이 없습니다." : "총 " + bookings.size() + "건");
+                BookingDetailResult detailResult;
+                try {
+                    detailResult = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    detailResult = BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    detailResult = BookingDetailResult.failure(BookingErrorCode.SERVER_ERROR);
+                }
+
+                if (detailResult.success()
+                        && detailResult.booking().summary().status() == BookingStatus.CANCELLED) {
+                    JOptionPane.showMessageDialog(
+                            BookingHistoryPanel.this,
+                            "예매 취소가 정상적으로 완료된 것을 확인했습니다.",
+                            "예매 취소 확인",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    loadMyBookings(bookingNumber);
+                    return;
+                }
+
+                if (!detailResult.success() && detailResult.errorCode() == BookingErrorCode.SESSION_EXPIRED) {
+                    handleSessionExpired();
+                    return;
+                }
+
+                showErrorDialog(
+                        "취소 결과 미확인",
+                        "서버 응답 지연으로 취소 완료 여부를 확정하지 못했습니다.\n목록을 새로고침한 뒤 상태를 확인해 주세요."
+                );
+                loadMyBookings(bookingNumber);
+            }
+        }.execute();
+    }
+
+    private void setBusy(boolean busy, String bannerText) {
+        isRequestInFlight = busy;
+        if (bannerText != null && statusBannerLabel != null) {
+            statusBannerLabel.setText(bannerText);
+        }
+        updateSummaryPanel(getSelectedBooking());
+    }
+
+    private void handleSessionExpired() {
+        clearBookings();
+        JOptionPane.showMessageDialog(
+                this,
+                "로그인 세션이 만료되었습니다. 다시 로그인해 주세요.",
+                "세션 만료",
+                JOptionPane.WARNING_MESSAGE
         );
-        placeholder.setFont(UI.FONT_BODY);
-        dialog.add(placeholder, BorderLayout.CENTER);
+        if (onSessionExpired != null) {
+            onSessionExpired.run();
+        }
+    }
 
-        dialog.setVisible(true);
+    private void showErrorDialog(String title, String message) {
+        JOptionPane.showMessageDialog(this, message, title, JOptionPane.WARNING_MESSAGE);
+    }
+
+    private String toErrorMessage(BookingErrorCode errorCode) {
+        if (errorCode == null) {
+            return "요청을 처리하지 못했습니다.";
+        }
+        return switch (errorCode) {
+            case SESSION_EXPIRED -> "로그인 세션이 만료되었습니다. 다시 로그인해 주세요.";
+            case BOOKING_NOT_FOUND -> "해당 예매 내역을 찾을 수 없습니다.";
+            case SHOWTIME_CLOSED -> "이미 상영이 시작된 회차는 취소할 수 없습니다.";
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다.";
+            case REQUEST_TIMEOUT -> "서버 응답 시간이 초과되었습니다.";
+            default -> "요청을 처리하는 중 오류가 발생했습니다.";
+        };
     }
 }

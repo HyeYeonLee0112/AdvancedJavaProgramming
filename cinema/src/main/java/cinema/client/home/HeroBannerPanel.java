@@ -18,16 +18,19 @@ import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import java.awt.AlphaComposite;
+import java.awt.FontMetrics;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 
 import cinema.client.UI;
 
 public class HeroBannerPanel extends JPanel {
 
     // ======================= API 데이터 변수 선언부 =======================
-    private String movieTitle;      // api 변수 (영화 제목)
+	private String movieTitle;      // api 변수 (영화 제목)
     private String ageRating;       // api 변수 (관람 등급, 예: 12세 관람가)
     private String genre;           // api 변수 (장르, 예: SF)
     private String runningTime;     // api 변수 (상영 시간, 예: 155분)
@@ -36,6 +39,10 @@ public class HeroBannerPanel extends JPanel {
     // ==================================================================
 
     private BufferedImage backdropImage;
+    private BufferedImage prevBackdropImage;
+    private String prevMovieTitle;
+    private float fadeAlpha = 1.0f;
+    private Timer fadeTimer;
 
     // UI 컴포넌트
     private JLabel titleLabel;
@@ -43,11 +50,14 @@ public class HeroBannerPanel extends JPanel {
     private JLabel synopsisLabel;
     private JButton reserveButton;
     private JButton detailButton;
-
+    private static final int SYNOPSIS_MAX_WIDTH = 320;
+    
     public HeroBannerPanel() {
         setLayout(new BorderLayout());
         setOpaque(false); // 둥근 모서리 바깥쪽 투명 처리
-        setPreferredSize(new Dimension(1000, 230));
+        setPreferredSize(new Dimension(0, 190));
+        setMinimumSize(new Dimension(0, 190));
+        setMaximumSize(new Dimension(Integer.MAX_VALUE, 190));
 
         // 초기 더미 데이터 (API 연동 전 확인용)
         this.movieTitle = "듄";
@@ -64,30 +74,30 @@ public class HeroBannerPanel extends JPanel {
         JPanel contentPanel = new JPanel();
         contentPanel.setLayout(new BoxLayout(contentPanel, BoxLayout.Y_AXIS));
         contentPanel.setOpaque(false);
-        contentPanel.setBorder(BorderFactory.createEmptyBorder(26, 36, 26, 20));
+        contentPanel.setBorder(BorderFactory.createEmptyBorder(14, 28, 14, 20));
 
         // 1. 상단 태그 ("추천 상영작")
-        JLabel tagLabel = UI.addLabel("추천 상영작", UI.COLOR_SELECTED_SEAT, new Font(UI.FONT, Font.BOLD, 12));
+        JLabel tagLabel = UI.addLabel("추천 상영작", UI.COLOR_SELECTED_SEAT, new Font(UI.FONT, Font.BOLD, 11));
         tagLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         // 2. 영화 제목
-        titleLabel = UI.addLabel(movieTitle, Color.WHITE, UI.FONT_BANNER_TITLE);
+        titleLabel = UI.addLabel(movieTitle, Color.WHITE, new Font(UI.FONT, Font.BOLD, 24));
         titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         // 3. 관람등급 / 장르 / 러닝타임
-        metaLabel = UI.addLabel(formatMetaText(), Color.LIGHT_GRAY, new Font(UI.FONT, Font.PLAIN, 13));
+        metaLabel = UI.addLabel(formatMetaText(), Color.LIGHT_GRAY, new Font(UI.FONT, Font.PLAIN, 12));
         metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         // 4. 줄거리 요약
-        synopsisLabel = UI.addLabel(synopsis, UI.COLOR_TEXT_SUB, UI.FONT_BODY);
+        synopsisLabel = UI.addLabel(formatSynopsisHtml(synopsis), UI.COLOR_TEXT_SUB, new Font(UI.FONT, Font.PLAIN, 12));
         synopsisLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         // 5. 버튼 영역 (가로 배치)
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         buttonPanel.setOpaque(false);
         buttonPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        reserveButton = UI.createBannerButton(movieTitle + " 예매", UI.COLOR_RED_BTN);
+        reserveButton = UI.createBannerButton("예매", UI.COLOR_RED_BTN);
         detailButton = UI.createBannerButton("영화 상세", UI.COLOR_DARK_BTN);
 
         buttonPanel.add(reserveButton);
@@ -95,20 +105,23 @@ public class HeroBannerPanel extends JPanel {
 
         // 컴포넌트 간 수직 여백 배치
         contentPanel.add(tagLabel);
-        contentPanel.add(Box.createVerticalStrut(8));
+        contentPanel.add(Box.createVerticalStrut(3));
         contentPanel.add(titleLabel);
-        contentPanel.add(Box.createVerticalStrut(8));
+        contentPanel.add(Box.createVerticalStrut(3));
         contentPanel.add(metaLabel);
-        contentPanel.add(Box.createVerticalStrut(10));
+        contentPanel.add(Box.createVerticalStrut(5));
         contentPanel.add(synopsisLabel);
-        contentPanel.add(Box.createVerticalStrut(18));
+        contentPanel.add(Box.createVerticalStrut(10));
         contentPanel.add(buttonPanel);
 
         add(contentPanel, BorderLayout.WEST);
     }
-
-    // API 데이터를 받아 화면을 갱신하는 메서드
+    
+ // API 데이터를 받아 화면을 갱신하는 메서드
     public void updateBannerData(String title, String age, String genre, String time, String synopsis, String imageUrl) {
+        this.prevBackdropImage = this.backdropImage;
+        this.prevMovieTitle = this.movieTitle;
+
         this.movieTitle = title;
         this.ageRating = age;
         this.genre = genre;
@@ -118,38 +131,103 @@ public class HeroBannerPanel extends JPanel {
 
         titleLabel.setText(this.movieTitle);
         metaLabel.setText(formatMetaText());
-        synopsisLabel.setText(this.synopsis);
-        reserveButton.setText(this.movieTitle + " 예매");
+        synopsisLabel.setText(formatSynopsisHtml(this.synopsis));
 
-        loadImage("/movies/dune.jpg");
-        repaint();
+        if (imageUrl != null && !imageUrl.isEmpty()) {
+            loadImage(imageUrl);
+        } else {
+            this.backdropImage = null;
+        }
+
+        startFadeAnimation();
+    }
+
+    private void startFadeAnimation() {
+        if (fadeTimer != null && fadeTimer.isRunning()) {
+            fadeTimer.stop();
+        }
+        fadeAlpha = 0.0f;
+        fadeTimer = new Timer(20, e -> {
+            fadeAlpha += 0.08f;
+            if (fadeAlpha >= 1.0f) {
+                fadeAlpha = 1.0f;
+                prevBackdropImage = null;
+                fadeTimer.stop();
+            }
+            repaint();
+        });
+        fadeTimer.start();
     }
 
     private String formatMetaText() {
         return String.format("%s  /  %s  /  %s", ageRating, genre, runningTime);
     }
+    
+    private String formatSynopsisHtml(String text) {
+        String safe = (text == null) ? "" : text
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
+        return "<html><div style='width:" + SYNOPSIS_MAX_WIDTH + "px;'>" + safe + "</div></html>";
+    }
 
     private void loadImage(String resourcePath) {
-    	if (resourcePath == null || resourcePath.isEmpty()) return;
+        if (resourcePath == null || resourcePath.isEmpty()) {
+            this.backdropImage = null;
+            return;
+        }
 
         new Thread(() -> {
             try {
                 URL imageUrl = getClass().getResource(resourcePath);
-
                 if (imageUrl == null) {
                     System.out.println("이미지를 찾을 수 없습니다: " + resourcePath);
+                    this.backdropImage = null;
+                    repaint();
                     return;
                 }
 
                 BufferedImage img = ImageIO.read(imageUrl);
                 this.backdropImage = img;
-
                 repaint();
-
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }).start();
+    }
+
+    private void drawRightBackdrop(Graphics2D g2, BufferedImage img, String fallbackTitle, int oneThirdX, int imageAreaWidth, int h) {
+        if (img != null) {
+            double imgAspect = (double) img.getWidth() / img.getHeight();
+            double areaAspect = (double) imageAreaWidth / h;
+
+            int drawW, drawH, drawX, drawY;
+            if (imgAspect > areaAspect) {
+                drawH = h;
+                drawW = (int) (h * imgAspect);
+                drawX = oneThirdX + (imageAreaWidth - drawW) / 2;
+                drawY = 0;
+            } else {
+                drawW = imageAreaWidth;
+                drawH = (int) (imageAreaWidth / imgAspect);
+                drawX = oneThirdX;
+                drawY = (h - drawH) / 2;
+            }
+            g2.drawImage(img, drawX, drawY, drawW, drawH, null);
+        } else {
+            // 이미지가 없는 영화는 우측 2/3 영역에 어두운 배경 + 영화 제목 텍스트 표시
+            g2.setColor(new Color(38, 46, 62));
+            g2.fillRect(oneThirdX, 0, imageAreaWidth, h);
+
+            if (fallbackTitle != null) {
+                g2.setColor(new Color(255, 255, 255, 75));
+                g2.setFont(new Font(UI.FONT, Font.BOLD, 26));
+                FontMetrics fm = g2.getFontMetrics();
+                int textX = oneThirdX + (imageAreaWidth - fm.stringWidth(fallbackTitle)) / 2;
+                int textY = (h + fm.getAscent() - fm.getDescent()) / 2;
+                g2.drawString(fallbackTitle, textX, textY);
+            }
+        }
     }
 
     @Override
@@ -165,32 +243,17 @@ public class HeroBannerPanel extends JPanel {
         // 배너 전체 모서리 둥글게 클리핑 (arc: 16)
         g2.setClip(new RoundRectangle2D.Float(0, 0, w, h, 16, 16));
 
-        // 1. 우측 2/3 영역에 영화 배경 이미지 그리기
         int oneThirdX = w / 3;
         int imageAreaWidth = w - oneThirdX;
 
-        if (backdropImage != null) {
-            // 우측 2/3 영역 비율에 맞춰 이미지 크롭/스케일링
-            double imgAspect = (double) backdropImage.getWidth() / backdropImage.getHeight();
-            double areaAspect = (double) imageAreaWidth / h;
-
-            int drawW, drawH, drawX, drawY;
-            if (imgAspect > areaAspect) {
-                drawH = h;
-                drawW = (int) (h * imgAspect);
-                drawX = oneThirdX + (imageAreaWidth - drawW) / 2;
-                drawY = 0;
-            } else {
-                drawW = imageAreaWidth;
-                drawH = (int) (imageAreaWidth / imgAspect);
-                drawX = oneThirdX;
-                drawY = (h - drawH) / 2;
-            }
-            g2.drawImage(backdropImage, drawX, drawY, drawW, drawH, null);
+        // 1. 우측 2/3 영역 그리기 (페이드 전환 지원)
+        if (fadeAlpha < 1.0f) {
+            drawRightBackdrop(g2, prevBackdropImage, prevMovieTitle, oneThirdX, imageAreaWidth, h);
+            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, fadeAlpha));
+            drawRightBackdrop(g2, backdropImage, movieTitle, oneThirdX, imageAreaWidth, h);
+            g2.setComposite(AlphaComposite.SrcOver);
         } else {
-            // 이미지가 아직 로드되지 않았을 때의 기본 우측 배경색
-            g2.setColor(new Color(40, 50, 68));
-            g2.fillRect(oneThirdX, 0, imageAreaWidth, h);
+            drawRightBackdrop(g2, backdropImage, movieTitle, oneThirdX, imageAreaWidth, h);
         }
 
         // 2. 좌측 1/3 영역 단색 채우기 (COLOR_NAV_BG)
@@ -198,9 +261,8 @@ public class HeroBannerPanel extends JPanel {
         g2.fillRect(0, 0, oneThirdX, h);
 
         // 3. 1/3 지점 경계면 그라데이션 처리 (단색 -> 투명)
-        // 1/3 지점부터 시작해 배너 전체 너비의 약 55% 지점까지 부드럽게 풀어줌
         int gradientStart = oneThirdX;
-        int gradientEnd = (int) (w * 0.55); 
+        int gradientEnd = (int) (w * 0.55);
 
         Color solidNav = UI.COLOR_NAV_BG;
         Color transparentNav = new Color(solidNav.getRed(), solidNav.getGreen(), solidNav.getBlue(), 0);

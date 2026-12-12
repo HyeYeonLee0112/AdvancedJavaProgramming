@@ -69,8 +69,9 @@ public class ClientMain extends JFrame {
         final SeatPanel[] seatPanelHolder = new SeatPanel[1];
         final BookingConfirmPanel[] confirmPanelHolder = new BookingConfirmPanel[1];
         final Long[] activeHoldId = {null};
-
+        
         BookingClient bookingClient = new SocketBookingClient();
+        final BookingHistoryPanel[] historyPanelHolder = new BookingHistoryPanel[1];
 
         Runnable releaseActiveHold = () -> {
             Long holdToRelease = activeHoldId[0];
@@ -110,16 +111,23 @@ public class ClientMain extends JFrame {
                         pendingPaymentSelection[0] = null;
                     }
 
-                    if ("HISTORY".equals(page) && !isLoggedIn[0]) {
-                        pendingPageAfterLogin[0] = "HISTORY";
-                        JOptionPane.showMessageDialog(frame, "예매 내역을 조회하려면 먼저 로그인해 주세요.");
-                        showPage("AUTH");
+                    if ("HISTORY".equals(page)) {
+                        if (!isLoggedIn[0]) {
+                            pendingPageAfterLogin[0] = "HISTORY";
+                            JOptionPane.showMessageDialog(frame, "예매 내역을 조회하려면 먼저 로그인해 주세요.");
+                            showPage("AUTH");
+                            return;
+                        }
+                        showPage("HISTORY");
+                        if (historyPanelHolder[0] != null) {
+                            historyPanelHolder[0].loadMyBookings();
+                        }
                         return;
                     }
                     showPage(page);
                 },
                 () -> {
-                	if (paymentPanelHolder[0] != null) {
+                    if (paymentPanelHolder[0] != null) {
                         paymentPanelHolder[0].stopTimer();
                     }
                     releaseActiveHold.run();
@@ -127,6 +135,9 @@ public class ClientMain extends JFrame {
                     sessionToken[0] = null;
                     pendingPaymentSelection[0] = null;
                     pendingPageAfterLogin[0] = null;
+                    if (historyPanelHolder[0] != null) {
+                        historyPanelHolder[0].clearBookings();
+                    }
                     navBarPanel.setLoggedInUser(null);
                     JOptionPane.showMessageDialog(frame, "로그아웃됐어요.");
 
@@ -248,7 +259,7 @@ public class ClientMain extends JFrame {
                 }
             }.execute();
         };
-
+        
         AuthPanel authPanel = new AuthPanel(authClient, result -> {
             isLoggedIn[0] = true;
             sessionToken[0] = result.sessionToken();
@@ -263,6 +274,12 @@ public class ClientMain extends JFrame {
                 pendingPaymentSelection[0] = null;
                 showPage("CONFIRM");
                 holdSeatsAndProceed.accept(pending);
+            } else if ("HISTORY".equals(pendingPageAfterLogin[0])) {
+                pendingPageAfterLogin[0] = null;
+                showPage("HISTORY");
+                if (historyPanelHolder[0] != null) {
+                    historyPanelHolder[0].loadMyBookings();
+                }
             } else if (pendingPageAfterLogin[0] != null) {
                 String target = pendingPageAfterLogin[0];
                 pendingPageAfterLogin[0] = null;
@@ -272,15 +289,25 @@ public class ClientMain extends JFrame {
             }
         });
 
-        // 예매 내용 확인 창
+        // 예매 내역 창
         BookingHistoryPanel bookingHistoryPanel = new BookingHistoryPanel(
-                (showtimeId, canceledSeats) -> seatPanelHolder[0].releaseBookedSeats(showtimeId, canceledSeats)
+                bookingClient,
+                () -> sessionToken[0],
+                () -> {
+                    isLoggedIn[0] = false;
+                    sessionToken[0] = null;
+                    navBarPanel.setLoggedInUser(null);
+                    pendingPageAfterLogin[0] = "HISTORY";
+                    showPage("AUTH");
+                }
         );
+        historyPanelHolder[0] = bookingHistoryPanel;
         contentPanel.add(bookingHistoryPanel, "HISTORY");
 
         BookingCompletePanel bookingCompletePanel = new BookingCompletePanel(
                 () -> {
                     showPage("HISTORY");
+                    bookingHistoryPanel.loadMyBookings();
                 },
                 () -> {
                     showPage("MOVIES");
@@ -301,7 +328,6 @@ public class ClientMain extends JFrame {
                         );
                     }
                     activeHoldId[0] = null;
-                    bookingHistoryPanel.addBooking(paymentResult);
                     bookingCompletePanel.setCompleteData(paymentResult);
                     showPage("COMPLETE");
                 },
@@ -393,27 +419,7 @@ public class ClientMain extends JFrame {
                     }
                 }
         );
-
-        // 3. HomePanel 콜백 수정
-        HomePanel homePanel = new HomePanel(
-                movies,
-                movieSummary -> {
-                    MovieDetailResult result = movieClient.getMovie(movieSummary.movieId());
-                    return result.success() ? result.movie() : null;
-                },
-                selectedMovie -> {
-                	singleMovieBookingPanel.selectMovie(selectedMovie);
-                    showPage("MOVIE_SHOWTIME");
-                },
-                () -> {
-                    showPage("MOVIES");
-                }
-        );
-
-        // 4. CardLayout에 등록
-        contentPanel.add(singleMovieBookingPanel, "MOVIE_SHOWTIME");
         
-//        BookingPanel bookingPanel = new BookingPanel(movieClient, today, openSeats)
         final QuickBookingPanel[] quickPanelHolder = new QuickBookingPanel[1];
         quickPanelHolder[0] = new QuickBookingPanel(
                 movieClient,
@@ -427,6 +433,29 @@ public class ClientMain extends JFrame {
                 }
         );
         QuickBookingPanel quickBookingPanel = quickPanelHolder[0];
+
+        // 3. HomePanel 콜백 수정
+        HomePanel homePanel = new HomePanel(
+                movies,
+                movieSummary -> {
+                    MovieDetailResult result = movieClient.getMovie(movieSummary.movieId());
+                    return result.success() ? result.movie() : null;
+                },
+                selectedMovie -> {
+                    singleMovieBookingPanel.selectMovie(selectedMovie);
+                    showPage("MOVIE_SHOWTIME");
+                },
+                (chosenMovie, chosenDate, chosenTimeBand) -> {
+                    quickPanelHolder[0].applyQuickFilter(chosenMovie, chosenDate, chosenTimeBand);
+                    showPage("BOOKING");
+                },
+                () -> {
+                    showPage("MOVIES");
+                }
+        );
+
+        // 4. CardLayout에 등록
+        contentPanel.add(singleMovieBookingPanel, "MOVIE_SHOWTIME");
         
         contentPanel.add(quickBookingPanel, "BOOKING");
         contentPanel.add(bookingConfirmPanel, "CONFIRM");
