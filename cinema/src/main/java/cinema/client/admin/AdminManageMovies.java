@@ -12,13 +12,17 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
-import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -30,58 +34,42 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
+import javax.swing.SwingWorker;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 import javax.swing.border.MatteBorder;
 
 import cinema.client.UI;
+import cinema.client.transport.AdminClient;
+import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminMovieListResult;
+import cinema.dto.admin.AdminMovieSaveResult;
+import cinema.dto.admin.AdminMovieSummary;
+import cinema.dto.admin.AdminMovieSummary.MovieStatus;
+import cinema.dto.admin.RegisterMovieRequest;
+import cinema.dto.admin.ScreeningConflict;
 
 public final class AdminManageMovies extends JPanel {
 
     private static final String[] RATINGS = {
             "전체 관람가", "12세 이상", "15세 이상", "청소년 관람불가"
     };
+    private static final DateTimeFormatter CONFLICT_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private static final class MovieItem {
-        final long movieId;
-        String title;
-        String genre;
-        String rating;
-        int runtimeMinutes;
-        LocalDate releaseDate;
-        LocalDate endDate;
-        String status; // SHOWING, UPCOMING, ENDED, SUSPENDED
-        String synopsis;
-
-        MovieItem(
-                long movieId,
-                String title,
-                String genre,
-                String rating,
-                int runtimeMinutes,
-                LocalDate releaseDate,
-                LocalDate endDate,
-                String status,
-                String synopsis
-        ) {
-            this.movieId = movieId;
-            this.title = title;
-            this.genre = genre;
-            this.rating = rating;
-            this.runtimeMinutes = runtimeMinutes;
-            this.releaseDate = releaseDate;
-            this.endDate = endDate;
-            this.status = status;
-            this.synopsis = synopsis;
-        }
-    }
-
+    private final AdminClient adminClient;
+    private final Supplier<String> adminTokenSupplier;
     private final Consumer<String> onSelectTab;
     private final Runnable onAdminLogout;
+    private final Runnable onSessionInvalid;
 
-    private final List<MovieItem> movies = new ArrayList<>();
-    private long nextTempId = 100L;
+    private final List<AdminMovieSummary> movies = new ArrayList<>();
+    private final Map<Long, List<ScreeningConflict>> cardConflicts = new LinkedHashMap<>();
+    private final Map<Long, String> pendingEndDateInputs = new LinkedHashMap<>();
+
+    private boolean isLoadingList = false;
+    private boolean isSubmittingRegister = false;
+    private Long savingMovieId = null;
 
     private final JPanel movieListContainer = new JPanel();
 
@@ -95,15 +83,22 @@ public final class AdminManageMovies extends JPanel {
     private final JTextArea synopsisArea = new JTextArea(4, 20);
     private final JButton registerButton = new JButton("영화 등록");
 
-    public AdminManageMovies(Consumer<String> onSelectTab, Runnable onAdminLogout) {
+    public AdminManageMovies(
+            AdminClient adminClient,
+            Supplier<String> adminTokenSupplier,
+            Consumer<String> onSelectTab,
+            Runnable onAdminLogout,
+            Runnable onSessionInvalid
+    ) {
         super(new BorderLayout(0, 16));
+        this.adminClient = Objects.requireNonNull(adminClient, "adminClient");
+        this.adminTokenSupplier = Objects.requireNonNull(adminTokenSupplier, "adminTokenSupplier");
         this.onSelectTab = Objects.requireNonNull(onSelectTab, "onSelectTab");
         this.onAdminLogout = Objects.requireNonNull(onAdminLogout, "onAdminLogout");
+        this.onSessionInvalid = Objects.requireNonNull(onSessionInvalid, "onSessionInvalid");
 
         setBackground(UI.COLOR_BG);
         setBorder(new EmptyBorder(24, 40, 24, 40));
-
-        initDummyMovies();
 
         add(createTopHeaderAndTabs(), BorderLayout.NORTH);
         add(createMainContent(), BorderLayout.CENTER);
@@ -111,24 +106,63 @@ public final class AdminManageMovies extends JPanel {
         refreshMovieList();
     }
 
-    private void initDummyMovies() {
-        movies.add(new MovieItem(1L, "듄", "SF", "12세 이상", 155,
-                LocalDate.of(2026, 11, 11), null, "SHOWING", ""));
-        movies.add(new MovieItem(2L, "극장판 치이카와: 인어 섬의 비밀", "애니메이션", "전체 관람가", 99,
-                LocalDate.of(2026, 9, 30), null, "SHOWING", ""));
-        movies.add(new MovieItem(3L, "폴2: 데드포인트", "스릴러", "15세 이상", 98,
-                LocalDate.of(2026, 11, 11), null, "SHOWING", ""));
-        movies.add(new MovieItem(4L, "최종면접", "미스터리", "15세 이상", 107,
-                LocalDate.of(2026, 11, 4), null, "SHOWING", ""));
-        movies.add(new MovieItem(5L, "라라랜드", "뮤지컬", "12세 이상", 128,
-                LocalDate.of(2026, 11, 11), null, "SHOWING", ""));
+    /** 관리자 로그아웃 또는 세션 만료 시 목록과 오류 상태를 비움 */
+    public void clearMovies() {
+        movies.clear();
+        cardConflicts.clear();
+        pendingEndDateInputs.clear();
+        refreshMovieList();
+    }
+
+    /** 영화 관리 탭 진입 및 저장 성공 후 전체 영화 목록을 서버에서 조회함 */
+    public void loadMovies() {
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            clearMovies();
+            return;
+        }
+        if (isLoadingList) {
+            return;
+        }
+        isLoadingList = true;
+
+        new SwingWorker<AdminMovieListResult, Void>() {
+            @Override
+            protected AdminMovieListResult doInBackground() {
+                return adminClient.listMovies(token);
+            }
+
+            @Override
+            protected void done() {
+                isLoadingList = false;
+                AdminMovieListResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                }
+
+                if (!result.success()) {
+                    handleCommonError(result.errorCode(), "영화 목록을 불러오지 못했습니다.");
+                    return;
+                }
+
+                movies.clear();
+                movies.addAll(result.movies());
+                cardConflicts.clear();
+                pendingEndDateInputs.clear();
+                refreshMovieList();
+            }
+        }.execute();
     }
 
     private JPanel createTopHeaderAndTabs() {
         JPanel topWrapper = new JPanel(new BorderLayout(0, 16));
         topWrapper.setOpaque(false);
 
-        // 1. 상단 타이틀 + 관리자 로그아웃 버튼
         JPanel titleRow = new JPanel(new BorderLayout());
         titleRow.setOpaque(false);
 
@@ -144,7 +178,6 @@ public final class AdminManageMovies extends JPanel {
 
         topWrapper.add(titleRow, BorderLayout.NORTH);
 
-        // 2. 탭 4개 바
         JPanel tabBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 24, 0));
         tabBar.setOpaque(false);
         tabBar.setBorder(new MatteBorder(0, 0, 1, 0, UI.COLOR_BORDER));
@@ -173,6 +206,8 @@ public final class AdminManageMovies extends JPanel {
 
         if (!active) {
             tab.addActionListener(e -> onSelectTab.accept(targetKey));
+        } else {
+            tab.addActionListener(e -> loadMovies());
         }
         return tab;
     }
@@ -234,7 +269,7 @@ public final class AdminManageMovies extends JPanel {
             movieListContainer.add(emptyLabel);
         } else {
             for (int i = 0; i < movies.size(); i++) {
-                MovieItem item = movies.get(i);
+                AdminMovieSummary item = movies.get(i);
                 movieListContainer.add(createMovieRowPanel(item, i < movies.size() - 1));
             }
         }
@@ -243,7 +278,7 @@ public final class AdminManageMovies extends JPanel {
         movieListContainer.repaint();
     }
 
-    private JPanel createMovieRowPanel(MovieItem item, boolean hasBottomDivider) {
+    private JPanel createMovieRowPanel(AdminMovieSummary item, boolean hasBottomDivider) {
         JPanel row = new JPanel();
         row.setLayout(new BoxLayout(row, BoxLayout.Y_AXIS));
         row.setBackground(Color.WHITE);
@@ -259,12 +294,12 @@ public final class AdminManageMovies extends JPanel {
         topLine.setOpaque(false);
         topLine.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JLabel titleLabel = new JLabel(item.title);
+        JLabel titleLabel = new JLabel(item.title());
         titleLabel.setFont(new Font(UI.FONT, Font.BOLD, 14));
         titleLabel.setForeground(UI.COLOR_TEXT_MAIN);
         topLine.add(titleLabel, BorderLayout.CENTER);
 
-        JLabel badge = createStatusBadge(item.status);
+        JLabel badge = createStatusBadge(item.status());
         JPanel badgeWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         badgeWrap.setOpaque(false);
         badgeWrap.add(badge);
@@ -273,9 +308,9 @@ public final class AdminManageMovies extends JPanel {
         row.add(topLine);
         row.add(Box.createVerticalStrut(4));
 
-        // 2행: 장르 · 상영시간 · 관람등급
-        JLabel metaLabel = new JLabel(
-                item.genre + " · " + item.runtimeMinutes + "분 · " + item.rating);
+        // 2행: 장르 · 상영시간 · 관람등급 (명세서 ⑤ 형식)
+        String info = item.genre() + " · " + item.runtimeMinutes() + "분 · " + item.rating();
+        JLabel metaLabel = new JLabel(info);
         metaLabel.setFont(UI.FONT_BODY);
         metaLabel.setForeground(UI.COLOR_TEXT_SUB);
         metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -283,7 +318,7 @@ public final class AdminManageMovies extends JPanel {
         row.add(Box.createVerticalStrut(3));
 
         // 3행: 개봉일
-        JLabel releaseLabel = new JLabel("개봉일 " + item.releaseDate);
+        JLabel releaseLabel = new JLabel("개봉일 " + item.releaseDate());
         releaseLabel.setFont(UI.FONT_BODY);
         releaseLabel.setForeground(UI.COLOR_TEXT_SUB);
         releaseLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -303,47 +338,77 @@ public final class AdminManageMovies extends JPanel {
         controlLine.setOpaque(false);
         controlLine.setAlignmentX(Component.LEFT_ALIGNMENT);
 
+        String displayEndDate = pendingEndDateInputs.containsKey(item.movieId())
+                ? pendingEndDateInputs.get(item.movieId())
+                : (item.endDate() != null ? item.endDate().toString() : "");
+
         JTextField itemEndField = new JTextField(11);
-        itemEndField.setText(item.endDate != null ? item.endDate.toString() : "");
+        itemEndField.setText(displayEndDate);
         itemEndField.putClientProperty("JTextField.placeholderText", "연도-월-일");
         itemEndField.putClientProperty("FlatLaf.style", "arc: 8");
         itemEndField.setPreferredSize(new Dimension(130, 30));
 
+        boolean isBusyThisMovie = (savingMovieId != null && savingMovieId == item.movieId());
+
         JButton saveDateBtn = new JButton("날짜 저장");
         styleSmallOutlineButton(saveDateBtn);
+        saveDateBtn.setEnabled(!isBusyThisMovie);
         saveDateBtn.addActionListener(e -> handleSaveEndDate(item, itemEndField.getText().strip()));
 
         JButton retireBtn = new JButton("즉시 종영");
         styleSmallOutlineButton(retireBtn);
-        retireBtn.setEnabled(!"SUSPENDED".equals(item.status) && !"ENDED".equals(item.status));
+        boolean canRetire = item.status() != MovieStatus.SUSPENDED && item.status() != MovieStatus.ENDED;
+        retireBtn.setEnabled(canRetire && !isBusyThisMovie);
         retireBtn.addActionListener(e -> handleRetireMovie(item));
 
         controlLine.add(itemEndField);
         controlLine.add(saveDateBtn);
         controlLine.add(retireBtn);
-
         row.add(controlLine);
+
+        // 6행: 날짜 저장 거절(ACTIVE_BOOKINGS) 시 카드 아래 충돌 회차 표시 (명세서 ⑰)
+        List<ScreeningConflict> conflicts = cardConflicts.get(item.movieId());
+        if (conflicts != null && !conflicts.isEmpty()) {
+            row.add(Box.createVerticalStrut(6));
+            String conflictSummary = formatConflictsLine(conflicts);
+            JLabel conflictLabel = new JLabel(
+                    "<html>이미 예매된 미종료 회차가 있습니다. " + conflictSummary + "</html>"
+            );
+            conflictLabel.setFont(new Font(UI.FONT, Font.PLAIN, 11));
+            conflictLabel.setForeground(UI.COLOR_RED_BTN);
+            conflictLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            row.add(conflictLabel);
+        }
+
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
         return row;
     }
 
-    private JLabel createStatusBadge(String status) {
+    private String formatConflictsLine(List<ScreeningConflict> conflicts) {
+        List<String> parts = new ArrayList<>();
+        for (ScreeningConflict c : conflicts) {
+            parts.add(c.startsAt().format(CONFLICT_TIME_FMT) + " " + c.auditoriumName());
+        }
+        return String.join(", ", parts);
+    }
+
+    private JLabel createStatusBadge(MovieStatus status) {
         String labelText;
         Color bg;
         Color fg;
 
         switch (status) {
-            case "UPCOMING" -> {
+            case UPCOMING -> {
                 labelText = "개봉 예정";
                 bg = UI.COLOR_BADGE_UPCOMING_BG;
                 fg = UI.COLOR_BADGE_UPCOMING_FG;
             }
-            case "ENDED" -> {
+            case ENDED -> {
                 labelText = "종영";
                 bg = UI.COLOR_BADGE_ENDED_BG;
                 fg = UI.COLOR_BADGE_ENDED_FG;
             }
-            case "SUSPENDED" -> {
+            case SUSPENDED -> {
                 labelText = "판매 중지";
                 bg = UI.COLOR_BADGE_ENDED_BG;
                 fg = UI.COLOR_BADGE_ENDED_FG;
@@ -364,7 +429,11 @@ public final class AdminManageMovies extends JPanel {
         return badge;
     }
 
-    private void handleSaveEndDate(MovieItem item, String rawEndDate) {
+    private void handleSaveEndDate(AdminMovieSummary item, String rawEndDate) {
+        if (savingMovieId != null) {
+            return;
+        }
+
         LocalDate parsedEnd = null;
         if (!rawEndDate.isEmpty()) {
             try {
@@ -378,10 +447,10 @@ public final class AdminManageMovies extends JPanel {
                 );
                 return;
             }
-            if (parsedEnd.isBefore(item.releaseDate)) {
+            if (parsedEnd.isBefore(item.releaseDate())) {
                 JOptionPane.showMessageDialog(
                         this,
-                        "종영일은 개봉일(" + item.releaseDate + ") 이후여야 합니다.",
+                        "종영일은 개봉일(" + item.releaseDate() + ") 당일 또는 이후여야 합니다.",
                         "입력 오류",
                         JOptionPane.WARNING_MESSAGE
                 );
@@ -389,39 +458,145 @@ public final class AdminManageMovies extends JPanel {
             }
         }
 
-        // TODO: 백엔드 AdminClient.updateEndDate(adminToken, item.movieId, parsedEnd) 연결
-        item.endDate = parsedEnd;
-        if (!"SUSPENDED".equals(item.status)) {
-            LocalDate today = LocalDate.now();
-            if (item.releaseDate.isAfter(today)) {
-                item.status = "UPCOMING";
-            } else if (item.endDate != null && item.endDate.isBefore(today)) {
-                item.status = "ENDED";
-            } else {
-                item.status = "SHOWING";
-            }
-        }
-        refreshMovieList();
-        JOptionPane.showMessageDialog(this, "종영일을 저장했습니다.");
-    }
-
-    private void handleRetireMovie(MovieItem item) {
-        int choice = JOptionPane.showConfirmDialog(
-                this,
-                "이 영화를 즉시 종영할까요?\n"
-                        + item.title + "의 신규 예매를 즉시 중지합니다. 기존 예매와 예정된 종영일은 유지됩니다.\n"
-                        + "이후 종영일을 변경해도 판매는 재개되지 않습니다.",
-                "즉시 종영 확인",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE
-        );
-        if (choice != JOptionPane.YES_OPTION) {
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            onSessionInvalid.run();
             return;
         }
 
-        // TODO: 백엔드 AdminClient.retireMovie(adminToken, item.movieId) 연결
-        item.status = "SUSPENDED";
+        savingMovieId = item.movieId();
+        pendingEndDateInputs.put(item.movieId(), rawEndDate);
         refreshMovieList();
+
+        final LocalDate targetEndDate = parsedEnd;
+        new SwingWorker<AdminMovieSaveResult, Void>() {
+            @Override
+            protected AdminMovieSaveResult doInBackground() {
+                return adminClient.updateEndDate(token, item.movieId(), targetEndDate);
+            }
+
+            @Override
+            protected void done() {
+                savingMovieId = null;
+                AdminMovieSaveResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                }
+
+                if (result.success()) {
+                    cardConflicts.remove(item.movieId());
+                    pendingEndDateInputs.remove(item.movieId());
+                    JOptionPane.showMessageDialog(AdminManageMovies.this, "종영일을 저장했습니다.");
+                    loadMovies();
+                    return;
+                }
+
+                if (result.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS) {
+                    cardConflicts.put(item.movieId(), result.conflicts());
+                    refreshMovieList();
+                    return;
+                }
+
+                refreshMovieList();
+                handleSaveError(result.errorCode(), "종영일을 저장하지 못했습니다.");
+            }
+        }.execute();
+    }
+
+    private void handleRetireMovie(AdminMovieSummary item) {
+        if (savingMovieId != null) {
+            return;
+        }
+
+        // 명세서 ⑯: 상영 중인 카드에서 확인 창을 먼저 열고, 확정 시 서버에 즉시 종영 요청
+        Object[] options = { "즉시 종영 확정", "닫기" };
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                "이 영화를 즉시 종영할까요?\n\n"
+                        + item.title() + "의 신규 예매를 즉시 중지합니다.\n"
+                        + "기존 예매와 예정된 종영일은 유지됩니다.\n"
+                        + "이후 종영일을 변경해도 판매는 재개되지 않습니다.",
+                "즉시 종영",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE,
+                null,
+                options,
+                options[1]
+        );
+        if (choice != 0) {
+            return;
+        }
+
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            onSessionInvalid.run();
+            return;
+        }
+
+        savingMovieId = item.movieId();
+        refreshMovieList();
+
+        new SwingWorker<AdminMovieSaveResult, Void>() {
+            @Override
+            protected AdminMovieSaveResult doInBackground() {
+                return adminClient.retireMovie(token, item.movieId());
+            }
+
+            @Override
+            protected void done() {
+                savingMovieId = null;
+                AdminMovieSaveResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                }
+
+                if (result.success()) {
+                    cardConflicts.remove(item.movieId());
+                    JOptionPane.showMessageDialog(AdminManageMovies.this, "영화를 즉시 종영 처리했습니다.");
+                    loadMovies();
+                    return;
+                }
+
+                refreshMovieList();
+
+                // 명세서 ⑱·⑳: ACTIVE_BOOKINGS 거절 시 확정 버튼 없이 닫기만 있는 안내 창 표시
+                if (result.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS) {
+                    StringBuilder sb = new StringBuilder();
+                    sb.append("즉시 종영할 수 없어요.\n아직 끝나지 않은 확정 예매가 있습니다.\n\n");
+                    for (ScreeningConflict c : result.conflicts()) {
+                        sb.append("• ")
+                          .append(c.startsAt().format(CONFLICT_TIME_FMT))
+                          .append(" ")
+                          .append(c.auditoriumName())
+                          .append("\n");
+                    }
+                    Object[] closeOnly = { "닫기" };
+                    JOptionPane.showOptionDialog(
+                            AdminManageMovies.this,
+                            sb.toString().strip(),
+                            "즉시 종영 불가",
+                            JOptionPane.DEFAULT_OPTION,
+                            JOptionPane.WARNING_MESSAGE,
+                            null,
+                            closeOnly,
+                            closeOnly[0]
+                    );
+                    return;
+                }
+
+                handleSaveError(result.errorCode(), "즉시 종영 처리에 실패했습니다.");
+            }
+        }.execute();
     }
 
     private JPanel createRightRegisterCard() {
@@ -444,7 +619,7 @@ public final class AdminManageMovies extends JPanel {
         form.add(titleField);
         form.add(Box.createVerticalStrut(12));
 
-        // 2. 장르 / 관람등급 (2열 동적 배치)
+        // 2. 장르 / 관람등급
         JPanel genreRatingRow = new JPanel(new GridLayout(1, 2, 10, 0));
         genreRatingRow.setOpaque(false);
         genreRatingRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -482,7 +657,7 @@ public final class AdminManageMovies extends JPanel {
         form.add(runtimeField);
         form.add(Box.createVerticalStrut(12));
 
-        // 4. 개봉일 / 종영일 선택 (2열 동적 배치)
+        // 4. 개봉일 / 종영일 선택
         JPanel dateRow = new JPanel(new GridLayout(1, 2, 10, 0));
         dateRow.setOpaque(false);
         dateRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -523,7 +698,7 @@ public final class AdminManageMovies extends JPanel {
         form.add(synopsisScroll);
         form.add(Box.createVerticalStrut(16));
 
-        // 6. 영화 등록 버튼 (UI.COLOR_RED_BTN)
+        // 6. 영화 등록 버튼
         registerButton.setFont(new Font(UI.FONT, Font.BOLD, 12));
         registerButton.setBackground(UI.COLOR_RED_BTN);
         registerButton.setForeground(Color.WHITE);
@@ -549,6 +724,10 @@ public final class AdminManageMovies extends JPanel {
     }
 
     private void handleRegisterMovie() {
+        if (isSubmittingRegister) {
+            return;
+        }
+
         String title = titleField.getText().strip();
         String genre = genreField.getText().strip();
         String rating = (String) ratingCombo.getSelectedItem();
@@ -611,26 +790,120 @@ public final class AdminManageMovies extends JPanel {
             return;
         }
 
-        // TODO: 백엔드 AdminClient.registerMovie(adminToken, request) 연결
-        LocalDate today = LocalDate.now();
-        String status = releaseDate.isAfter(today)
-                ? "UPCOMING"
-                : (endDate != null && endDate.isBefore(today) ? "ENDED" : "SHOWING");
+        RegisterMovieRequest request = new RegisterMovieRequest(
+                title, genre, rating, runtimeMinutes, releaseDate, endDate, synopsis
+        );
+        if (!request.isValid()) {
+            JOptionPane.showMessageDialog(this, "입력값을 다시 확인해 주세요.", "입력 오류", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
 
-        movies.add(new MovieItem(
-                nextTempId++, title, genre, rating, runtimeMinutes,
-                releaseDate, endDate, status, synopsis));
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            onSessionInvalid.run();
+            return;
+        }
 
-        titleField.setText("");
-        genreField.setText("");
-        ratingCombo.setSelectedIndex(0);
-        runtimeField.setText("");
-        releaseDateField.setText("");
-        endDateField.setText("");
-        synopsisArea.setText("");
+        isSubmittingRegister = true;
+        registerButton.setEnabled(false);
 
-        refreshMovieList();
-        JOptionPane.showMessageDialog(this, "영화가 등록되었습니다.");
+        new SwingWorker<AdminMovieSaveResult, Void>() {
+            @Override
+            protected AdminMovieSaveResult doInBackground() {
+                return adminClient.registerMovie(token, request);
+            }
+
+            @Override
+            protected void done() {
+                isSubmittingRegister = false;
+                registerButton.setEnabled(true);
+
+                AdminMovieSaveResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                }
+
+                // 명세서 ⑬: 성공일 때만 입력을 비우고 목록을 다시 조회함
+                if (result.success()) {
+                    titleField.setText("");
+                    genreField.setText("");
+                    ratingCombo.setSelectedIndex(0);
+                    runtimeField.setText("");
+                    releaseDateField.setText("");
+                    endDateField.setText("");
+                    synopsisArea.setText("");
+
+                    JOptionPane.showMessageDialog(AdminManageMovies.this, "영화가 등록되었습니다.");
+                    loadMovies();
+                    return;
+                }
+
+                // 실패하면 입력값 유지
+                handleSaveError(result.errorCode(), "영화를 등록하지 못했습니다.");
+            }
+        }.execute();
+    }
+
+    /** 명세서 6. 공통 오류 처리 (목록 조회용) */
+    private void handleCommonError(AdminMovieErrorCode errorCode, String defaultMessage) {
+        if (errorCode == AdminMovieErrorCode.SESSION_EXPIRED) {
+            clearMovies();
+            JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if (errorCode == AdminMovieErrorCode.ACCESS_DENIED) {
+            clearMovies();
+            JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        String msg = switch (errorCode) {
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 다시 조회해 주세요.";
+            case REQUEST_TIMEOUT -> "서버 응답 대기 시간이 초과되었습니다. 다시 조회해 주세요.";
+            default -> defaultMessage;
+        };
+        JOptionPane.showMessageDialog(this, msg, "조회 오류", JOptionPane.WARNING_MESSAGE);
+    }
+
+    /** 명세서 6. 공통 오류 처리 (등록/수정/즉시 종영 저장용) */
+    private void handleSaveError(AdminMovieErrorCode errorCode, String defaultMessage) {
+        if (errorCode == AdminMovieErrorCode.SESSION_EXPIRED) {
+            clearMovies();
+            JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if (errorCode == AdminMovieErrorCode.ACCESS_DENIED) {
+            clearMovies();
+            JOptionPane.showMessageDialog(this, "관리자 권한이 없어 요청을 처리할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if (errorCode == AdminMovieErrorCode.MOVIE_NOT_FOUND) {
+            JOptionPane.showMessageDialog(this, "대상 영화 정보를 찾을 수 없습니다. 목록을 다시 조회합니다.", "영화 없음", JOptionPane.WARNING_MESSAGE);
+            loadMovies();
+            return;
+        }
+        if (errorCode == AdminMovieErrorCode.NETWORK_ERROR || errorCode == AdminMovieErrorCode.REQUEST_TIMEOUT) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "서버 응답이 끊겼거나 시간 초과되었습니다.\n중복 요청 방지를 위해 자동 재전송하지 않았으니 영화 목록에서 반영 여부를 먼저 확인해 주세요.",
+                    "통신 지연",
+                    JOptionPane.WARNING_MESSAGE
+            );
+            loadMovies();
+            return;
+        }
+        String msg = (errorCode == AdminMovieErrorCode.INVALID_INPUT)
+                ? "입력값이 올바르지 않습니다. 내용을 다시 확인해 주세요."
+                : defaultMessage;
+        JOptionPane.showMessageDialog(this, msg, "요청 실패", JOptionPane.WARNING_MESSAGE);
     }
 
     private JPanel createWhiteCardPanel() {

@@ -75,6 +75,7 @@ public class ClientMain extends JFrame {
         BookingClient bookingClient = new SocketBookingClient();
         final BookingHistoryPanel[] historyPanelHolder = new BookingHistoryPanel[1];
         final AuthPanel[] authPanelHolder = new AuthPanel[1];
+        final AdminManageMovies[] adminManageMoviesHolder = new AdminManageMovies[1];
 
         Runnable releaseActiveHold = () -> {
             Long holdToRelease = activeHoldId[0];
@@ -177,10 +178,14 @@ public class ClientMain extends JFrame {
         // client 객체 생성
         AuthClient authClient = new SocketAuthClient();
         MovieClient movieClient = new SocketMovieClient();
+        AdminClient adminClient = new SocketAdminClient();
         
         Runnable logoutAdmin = () -> {
             String tokenToLogout = adminToken[0];
             adminToken[0] = null;
+            if (adminManageMoviesHolder[0] != null) {
+                adminManageMoviesHolder[0].clearMovies();
+            }
             if (tokenToLogout != null) {
                 new SwingWorker<Void, Void>() {
                     @Override
@@ -500,6 +505,10 @@ public class ClientMain extends JFrame {
                 result -> {
                     adminToken[0] = result.sessionToken();
                     showPage("ADMIN_HOME");
+                    if (adminManageMoviesHolder[0] != null) { adminManageMoviesHolder[0].loadMovies(); }
+                    if (adminManageMoviesHolder[0] != null) {
+                        adminManageMoviesHolder[0].loadMovies();
+                    }
                 },
                 () -> {
                     showPage("HOME");
@@ -507,9 +516,21 @@ public class ClientMain extends JFrame {
         );
 
         AdminManageMovies adminManageMovies = new AdminManageMovies(
-                targetTab -> showPage(targetTab),
-                logoutAdmin
+                adminClient,
+                () -> adminToken[0],
+                targetTab -> {
+                    showPage(targetTab);
+                    if ("ADMIN_HOME".equals(targetTab) && adminManageMoviesHolder[0] != null) {
+                        adminManageMoviesHolder[0].loadMovies();
+                    }
+                },
+                logoutAdmin,
+                () -> {
+                    adminToken[0] = null;
+                    showPage("ADMIN_AUTH");
+                }
         );
+        adminManageMoviesHolder[0] = adminManageMovies;
 
         AdminScreeningSchedule adminScreeningSchedule = new AdminScreeningSchedule(
                 targetTab -> showPage(targetTab),
