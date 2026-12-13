@@ -45,6 +45,76 @@ public final class AdminScreeningService {
         }
     }
 
+    // 편집 값이 누락된 수정 요청을 삭제로 처리하지 않도록 요청 종류를 구분함
+    enum Action {
+        CREATE, // 영화 번호를 받아 새 회차를 추가함
+        UPDATE, // 기존 회차의 영화는 유지하고 관이나 시작 일시를 변경함
+        DELETE  // 기존 회차를 편성에서 제외함
+    }
+
+    // 영화와 상영관을 잠근 뒤 원본 회차의 최신 상태로 수정·삭제 가능 여부를 확인함
+    private ScreeningResult change(
+            Connection connection, Action action, long id, ScreeningEdit edit
+    ) throws SQLException {
+        boolean creating = action == Action.CREATE;
+        boolean deleting = action == Action.DELETE;
+        ScreeningCard original = creating ? null : dao.find(connection, id);
+        boolean missing = !creating && original == null;
+        if (missing) {
+            return ScreeningResult.failure("SCREENING_NOT_FOUND");
+        }
+
+        // 종영일 변경과 편성이 같은 영화의 상영 기간을 기준으로 처리되도록 영화부터 잠금 처리함
+        long movieId = creating ? id : original.movieId();
+        var period = movies.lockMovie(connection, movieId);
+        boolean movieMissing = period == null;
+        if (movieMissing) {
+            return ScreeningResult.failure("MOVIE_NOT_FOUND");
+        }
+
+        // 두 관리자가 서로 반대 방향으로 관을 옮겨도 항상 작은 관 번호부터 잠금 처리함
+        long targetHall = deleting ? original.hallId() : edit.hallId();
+        long sourceHall = creating ? targetHall : original.hallId();
+        boolean firstLocked = dao.lockHall(connection, Math.min(sourceHall, targetHall));
+        if (!firstLocked) {
+            return ScreeningResult.failure("HALL_NOT_FOUND");
+        }
+        boolean movingBetweenHalls = sourceHall != targetHall;
+        if (movingBetweenHalls) {
+            boolean secondLocked = dao.lockHall(connection, Math.max(sourceHall, targetHall));
+            if (!secondLocked) {
+                return ScreeningResult.failure("HALL_NOT_FOUND");
+            }
+        }
+
+        if (!creating) {
+            boolean current = dao.lockCurrent(connection, id);
+            if (!current) {
+                return ScreeningResult.failure("SCREENING_NOT_FOUND");
+            }
+            // 잠금을 기다리는 사이에 예매가 확정되거나 상영이 시작됐는지 다시 확인함
+            original = dao.find(connection, id);
+            boolean noLongerCurrent = original == null;
+            if (noLongerCurrent) {
+                return ScreeningResult.failure("SCREENING_NOT_FOUND");
+            }
+            boolean started = original.started();
+            if (started) {
+                return ScreeningResult.failure("ALREADY_STARTED");
+            }
+            boolean booked = original.booked();
+            if (booked) {
+                return ScreeningResult.failure("ACTIVE_BOOKINGS");
+            }
+            if (deleting) {
+                // 종영일 단축으로 기간을 벗어난 미래 회차도 관리자가 정리할 수 있도록 처리함
+                boolean removed = dao.archive(connection, id);
+                return removed ? ScreeningResult.saved(id) : ScreeningResult.failure("ALREADY_STARTED");
+            }
+        }
+        return place(connection, movieId, period, original, edit);
+    }
+
     // 드래그는 같은 날만 허용하며 영화별 시간표에서는 상영관도 유지함
     private boolean validMove(ScreeningCard original, ScreeningEdit edit) {
         boolean form = edit.mode() == Mode.FORM;
