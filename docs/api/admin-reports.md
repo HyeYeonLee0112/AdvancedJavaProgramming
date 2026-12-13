@@ -9,6 +9,16 @@
 | `getScreeningBookingStatus(token, screeningId)` | `ScreeningStatusResult` | 시간표 카드 본문을 누르거나 회차를 바꿀 때 |
 | `getBookingStats(token)` | `BookingStatsResult` | 통계 탭을 열거나 새로고침할 때 |
 
+## 화면 시안에서 확인할 위치
+
+HTML 와이어프레임 v1.6에 예제 클라이언트의 조회 결과를 넣은 캡처입니다. 날짜는 캡처 당시의 한국 날짜이며, 실행할 때는 오늘과 내일을 선택합니다.
+
+| 화면 | 번호별 연결 위치 |
+| --- | --- |
+| [듄 1관](images/client-screens/s15-overview.png) · [같은 시간의 2관](images/client-screens/s15-second-hall.png) | ① 시간표 복귀 ② 영화 ③ 관람일 ④ 회차 번호 ⑤ 확정·전체·잔여 ⑥ 유형별 인원 ⑦ 좌석별 상태 ⑧ 범례 |
+| [다음 날 회차 없음](images/client-screens/s15-empty.png) | ① 날짜 변경 ② 회차 선택 해제 ③ 이전 좌석도를 지우고 빈 결과 표시 |
+| [전체·영화별 통계](images/client-screens/s16-overview.png) | ① 통계 조회 ② 누적 관객 ③ 확정 건수 ④ 확정 인원 ⑤ 취소 건수 ⑥ 영화별 집계 ⑦ 영화 목록의 상태를 영화 번호로 연결 |
+
 ## 서버 없이 확인하기
 
 `cinema/src/main/java/cinema/client/transport/MockAdminClient.java`
