@@ -64,7 +64,8 @@ public final class SeatHoldService {
         }
 
         Screening screening = SeatHoldDao.lockScreening(connection, request.showtimeId());
-        boolean missing = screening == null;
+        // 기존 확보 해제는 허용하되 이전 회차 번호로 새 좌석을 확보하는 요청은 거절함
+        boolean missing = screening == null || screening.removed();
         if (missing) {
             return SeatHoldResult.failure(SeatHoldErrorCode.SHOWTIME_NOT_FOUND);
         }

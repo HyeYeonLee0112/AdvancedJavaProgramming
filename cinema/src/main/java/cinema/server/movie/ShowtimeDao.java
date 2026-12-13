@@ -18,7 +18,7 @@ final class ShowtimeDao {
 
     // 선택한 날짜의 회차를 시작 시각과 회차 번호 순으로 조회함
     List<ShowtimeRow> listShowtimes(ShowtimeQuery query) throws SQLException {
-        // 오늘 판매 중이며 개봉일과 종영일 사이에 시작하는 회차만 조회함
+        // 현재 편성 중 오늘 판매 가능하고 상영 기간 안에 시작하는 회차만 조회함
         // 조회 시점에 확정됐거나 아직 확보 시간이 남아 있는 좌석만 점유 수에 포함함
         String sql = """
                 SELECT s.screening_id, m.id AS movie_id, m.title, a.name,
@@ -33,6 +33,7 @@ final class ShowtimeDao {
                        ) AS occupied_seats
                 FROM screenings s
                 JOIN movies m ON m.id = s.movie_id
+                  AND s.removed_at IS NULL
                   AND m.is_showing = TRUE
                   AND m.release_date <= CURRENT_DATE
                   AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE)
