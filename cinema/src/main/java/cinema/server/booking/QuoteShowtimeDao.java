@@ -1,6 +1,7 @@
 package cinema.server.booking;
 
 import cinema.server.db.DbConnection;
+import cinema.server.db.MovieSaleSql;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -17,14 +18,9 @@ final class QuoteShowtimeDao {
                 SELECT s.starts_at, s.starts_at <= CURRENT_TIMESTAMP AS has_started
                 FROM screenings s
                 JOIN movies m ON m.id = s.movie_id
-                  AND s.removed_at IS NULL
-                  AND m.is_showing = TRUE
-                  AND m.release_date <= CURRENT_DATE
-                  AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE)
-                  AND DATE(s.starts_at) >= m.release_date
-                  AND (m.end_date IS NULL OR DATE(s.starts_at) <= m.end_date)
+                  AND %s
                 WHERE s.screening_id = ?
-                """;
+                """.formatted(MovieSaleSql.SCREENING_ON_SALE);
 
         try (var connection = DbConnection.open();
              var statement = connection.prepareStatement(sql)) {

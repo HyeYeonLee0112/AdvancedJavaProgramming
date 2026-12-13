@@ -2,6 +2,7 @@ package cinema.server.booking;
 
 import cinema.dto.booking.AudienceCounts;
 import cinema.dto.booking.SeatHoldRequest;
+import cinema.server.db.MovieSaleSql;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -75,14 +76,10 @@ final class SeatHoldDao {
         // 고객이 전달한 날짜 대신 잠금 후 확인한 회차의 실제 시작일로 검사함
         String sql = """
                 SELECT CURRENT_TIMESTAMP AS db_now
-                FROM movies
-                WHERE id = ?
-                  AND is_showing = TRUE
-                  AND release_date <= CURRENT_DATE
-                  AND (end_date IS NULL OR end_date >= CURRENT_DATE)
-                  AND release_date <= ?
-                  AND (end_date IS NULL OR end_date >= ?)
-                """;
+                FROM movies m
+                WHERE m.id = ?
+                  AND %s
+                """.formatted(MovieSaleSql.LOCKED_SCREENING_ON_SALE);
         try (var statement = connection.prepareStatement(sql)) {
             var day = screening.startsAt().toLocalDate();
             statement.setLong(1, screening.movieId());

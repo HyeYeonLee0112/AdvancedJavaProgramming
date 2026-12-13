@@ -1,6 +1,7 @@
 package cinema.server.movie;
 
 import cinema.server.db.DbConnection;
+import cinema.server.db.MovieSaleSql;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -27,12 +28,10 @@ final class MovieDao {
         String sql = """
                 SELECT id, title, english_title, search_alias, genre, rating,
                        runtime_minutes, poster_ref, release_date, is_rerelease, audience_count, score
-                FROM movies
-                WHERE is_showing = TRUE
-                  AND release_date <= CURRENT_DATE
-                  AND (end_date IS NULL OR end_date >= CURRENT_DATE)
+                FROM movies m
+                WHERE %s
                 ORDER BY id ASC
-                """;
+                """.formatted(MovieSaleSql.MOVIE_ON_SALE);
 
         try (var connection = DbConnection.open();
              var statement = connection.prepareStatement(sql);
@@ -51,12 +50,10 @@ final class MovieDao {
         String sql = """
                 SELECT id, title, english_title, search_alias, genre, rating, runtime_minutes,
                        poster_ref, synopsis, release_date, is_rerelease, audience_count, score, official_url, backdrop_ref
-                FROM movies
-                WHERE id = ?
-                  AND is_showing = TRUE
-                  AND release_date <= CURRENT_DATE
-                  AND (end_date IS NULL OR end_date >= CURRENT_DATE)
-                """;
+                FROM movies m
+                WHERE m.id = ?
+                  AND %s
+                """.formatted(MovieSaleSql.MOVIE_ON_SALE);
 
         try (var connection = DbConnection.open();
              var statement = connection.prepareStatement(sql)) {
