@@ -76,6 +76,7 @@ public class ClientMain extends JFrame {
         final BookingHistoryPanel[] historyPanelHolder = new BookingHistoryPanel[1];
         final AuthPanel[] authPanelHolder = new AuthPanel[1];
         final AdminManageMovies[] adminManageMoviesHolder = new AdminManageMovies[1];
+        final AdminScreeningSchedule[] adminScreeningScheduleHolder = new AdminScreeningSchedule[1];
 
         Runnable releaseActiveHold = () -> {
             Long holdToRelease = activeHoldId[0];
@@ -185,6 +186,9 @@ public class ClientMain extends JFrame {
             adminToken[0] = null;
             if (adminManageMoviesHolder[0] != null) {
                 adminManageMoviesHolder[0].clearMovies();
+            }
+            if (adminScreeningScheduleHolder[0] != null) {
+                adminScreeningScheduleHolder[0].clearSchedules();
             }
             if (tokenToLogout != null) {
                 new SwingWorker<Void, Void>() {
@@ -515,27 +519,44 @@ public class ClientMain extends JFrame {
                 }
         );
 
+        Consumer<String> switchAdminTab = targetTab -> {
+            showPage(targetTab);
+            if ("ADMIN_HOME".equals(targetTab) && adminManageMoviesHolder[0] != null) {
+                adminManageMoviesHolder[0].loadMovies();
+            } else if ("ADMIN_SCHEDULE".equals(targetTab) && adminScreeningScheduleHolder[0] != null) {
+                adminScreeningScheduleHolder[0].loadSchedules();
+            }
+        };
+
+        Runnable onAdminSessionInvalid = () -> {
+            adminToken[0] = null;
+            if (adminManageMoviesHolder[0] != null) {
+                adminManageMoviesHolder[0].clearMovies();
+            }
+            if (adminScreeningScheduleHolder[0] != null) {
+                adminScreeningScheduleHolder[0].clearSchedules();
+            }
+            showPage("ADMIN_AUTH");
+        };
+
         AdminManageMovies adminManageMovies = new AdminManageMovies(
                 adminClient,
                 () -> adminToken[0],
-                targetTab -> {
-                    showPage(targetTab);
-                    if ("ADMIN_HOME".equals(targetTab) && adminManageMoviesHolder[0] != null) {
-                        adminManageMoviesHolder[0].loadMovies();
-                    }
-                },
+                switchAdminTab,
                 logoutAdmin,
-                () -> {
-                    adminToken[0] = null;
-                    showPage("ADMIN_AUTH");
-                }
+                onAdminSessionInvalid
         );
         adminManageMoviesHolder[0] = adminManageMovies;
 
         AdminScreeningSchedule adminScreeningSchedule = new AdminScreeningSchedule(
-                targetTab -> showPage(targetTab),
-                logoutAdmin
+                adminClient,
+                () -> adminToken[0],
+                switchAdminTab,
+                selectedRef -> showPage("ADMIN_STATUS"),
+                logoutAdmin,
+                onAdminSessionInvalid
         );
+        adminScreeningScheduleHolder[0] = adminScreeningSchedule;
 
         AdminReservationStatus adminReservationStatus = new AdminReservationStatus(
                 targetTab -> showPage(targetTab),
