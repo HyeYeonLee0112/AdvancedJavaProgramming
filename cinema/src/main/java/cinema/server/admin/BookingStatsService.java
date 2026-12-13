@@ -1,5 +1,6 @@
 package cinema.server.admin;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.BookingStatsResult;
 import cinema.server.auth.AuthService;
 import cinema.server.db.DbConnection;
@@ -20,7 +21,7 @@ public final class BookingStatsService {
         var denied = auth.requireAdmin(token);
         boolean rejected = denied.isPresent();
         if (rejected) {
-            return BookingStatsResult.failure(denied.orElseThrow().name());
+            return BookingStatsResult.failure(denied.orElseThrow());
         }
 
         // 예매 내역이 그대로여도 상영 종료 시 누적 관객이 달라지므로 매번 다시 집계함
@@ -29,7 +30,7 @@ public final class BookingStatsService {
             // 등록된 영화가 없으면 조회에 성공한 빈 목록을 반환함
             return new BookingStatsResult(null, movies);
         } catch (SQLException | IllegalStateException error) {
-            return BookingStatsResult.failure("SERVER_ERROR");
+            return BookingStatsResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 }

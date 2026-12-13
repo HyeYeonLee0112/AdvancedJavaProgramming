@@ -1,10 +1,12 @@
 package cinema.server.auth;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
 import cinema.dto.auth.SignUpRequest;
 import cinema.dto.auth.SignUpResult;
+import cinema.server.auth.SessionStore.SessionType;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.sql.SQLException;
@@ -69,16 +71,16 @@ public final class AuthService {
 
     // 일반 로그인에서 비밀번호를 확인하고 세션 토큰을 발급함.
     public LoginResult login(LoginRequest request) {
-        return loginWithRoleCheck(request, false);
+        return loginWithRoleCheck(request, SessionType.CUSTOMER);
     }
 
     // 관리자 로그인에서 비밀번호와 관리자 권한을 모두 확인함.
     public LoginResult loginAdmin(LoginRequest request) {
-        return loginWithRoleCheck(request, true);
+        return loginWithRoleCheck(request, SessionType.ADMIN);
     }
 
     // 비밀번호 검증을 공유하고 관리자 로그인일 때만 토큰 발급 전에 권한을 확인함.
-    private LoginResult loginWithRoleCheck(LoginRequest request, boolean requireAdminRole) {
+    private LoginResult loginWithRoleCheck(LoginRequest request, SessionType type) {
         String email = normalizeEmail(request.email());
         String password = request.password();
         boolean hasInvalidLoginInput = !validEmail(email) || !validPassword(password);
@@ -105,13 +107,13 @@ public final class AuthService {
             }
 
             // 비밀번호를 확인한 뒤 관리자 로그인에 필요한 권한을 검사함.
-            boolean lacksAdminRole = requireAdminRole && !member.admin();
+            boolean lacksAdminRole = type == SessionType.ADMIN && !member.admin();
             if (lacksAdminRole) {
                 return loginFailure(AuthErrorCode.ACCESS_DENIED);
             }
 
-            // 필요한 검사를 통과한 회원에게만 세션 토큰을 발급함.
-            String token = sessions.issue(member.id());
+            // 관리자 계정도 일반 로그인으로 들어오면 일반 세션만 발급함
+            String token = sessions.issue(member.id(), type);
             return new LoginResult(true, member.id(), member.displayName(), token, null);
         } catch (SQLException | GeneralSecurityException error) {
             // DB 작업과 해시 계산에서 발생한 예외를 서버 오류 응답으로 변환함.
@@ -121,26 +123,37 @@ public final class AuthService {
 
     // 유효한 토큰의 회원 번호를 조회하고, 찾지 못하면 빈 결과를 반환함.
     public OptionalLong findSessionMember(String token) {
-        return sessions.findMember(token);
+        var session = sessions.findValid(token);
+        boolean hasNoSession = session.isEmpty();
+        if (hasNoSession) {
+            return OptionalLong.empty();
+        }
+        return OptionalLong.of(session.orElseThrow().memberId());
     }
 
-    // 관리자 요청의 세션과 현재 권한을 검사하고 거절 이유가 있을 때 반환함.
-    public Optional<AuthErrorCode> requireAdmin(String token) {
-        OptionalLong member = findSessionMember(token);
-        boolean hasNoSession = member.isEmpty();
+    // 유효한 관리자 로그인 세션과 DB의 현재 관리자 권한을 모두 요구함
+    public Optional<AdminErrorCode> requireAdmin(String token) {
+        var session = sessions.findValid(token);
+        boolean hasNoSession = session.isEmpty();
         if (hasNoSession) {
-            return Optional.of(AuthErrorCode.SESSION_EXPIRED);
+            return Optional.of(AdminErrorCode.SESSION_EXPIRED);
+        }
+
+        var current = session.orElseThrow();
+        boolean isCustomerLogin = current.type() != SessionType.ADMIN;
+        if (isCustomerLogin) {
+            return Optional.of(AdminErrorCode.ACCESS_DENIED);
         }
 
         try {
             // 토큰을 발급한 뒤 권한을 회수한 회원도 차단할 수 있도록 DB를 다시 확인함.
-            boolean hasAdminRole = members.hasAdminRole(member.getAsLong());
+            boolean hasAdminRole = members.hasAdminRole(current.memberId());
             if (!hasAdminRole) {
-                return Optional.of(AuthErrorCode.ACCESS_DENIED);
+                return Optional.of(AdminErrorCode.ACCESS_DENIED);
             }
             return Optional.empty();
         } catch (SQLException | IllegalStateException error) {
-            return Optional.of(AuthErrorCode.SERVER_ERROR);
+            return Optional.of(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -159,10 +172,10 @@ public final class AuthService {
         return email.length() <= 254 && EMAIL.matcher(email).matches();
     }
 
-    // 비밀번호에 공백 외 문자가 있는지 확인하고 12~128자 길이 제한을 적용함.
+    // 비밀번호에 공백 외 문자가 있는지 확인하고 9~128자 길이 제한을 적용함.
     private static boolean validPassword(String password) {
         return password != null && !password.isBlank()
-                && password.length() >= 12 && password.length() <= 128;
+                && password.length() >= 9 && password.length() <= 128;
     }
 
     // 오류 코드를 담은 공통 로그인 실패 응답을 생성함.

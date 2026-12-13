@@ -5,6 +5,7 @@ import cinema.client.transport.SocketAdminClient;
 import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketBookingClient;
 import cinema.client.transport.SocketMovieClient;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.RegisterMovieRequest;
 import cinema.dto.admin.ScreeningCard;
 import cinema.dto.admin.ScreeningEdit;
@@ -64,7 +65,7 @@ public final class AdminScreeningSocketCheck {
         } finally {
             AUTH.logout(admin);
         }
-        expect(ADMIN.listScreenings(admin, today), "SESSION_EXPIRED");
+        expect(ADMIN.listScreenings(admin, today), AdminErrorCode.SESSION_EXPIRED);
         System.out.println("PASS S14 상영 편성");
     }
 
@@ -91,7 +92,7 @@ public final class AdminScreeningSocketCheck {
             }
             check(ADMIN.retireMovie(admin, movie).success(), "검사 영화 종영");
             check(ADMIN.retireMovie(admin, secondMovie).success(), "동시 편성 영화 종영");
-            expect(ADMIN.createScreening(admin, movie, form(hall, day, 10)), "OUT_OF_PERIOD");
+            expect(ADMIN.createScreening(admin, movie, form(hall, day, 10)), AdminErrorCode.OUT_OF_PERIOD);
         } finally {
             AUTH.logout(customer);
             AUTH.logout(other);
@@ -128,9 +129,9 @@ public final class AdminScreeningSocketCheck {
         String token = f.admin();
         LocalDate day = f.day();
         LocalDate next = day.plusDays(1);
-        expect(ADMIN.createScreening(token, f.secondMovie(), form(f.hall(), day.minusDays(1), 10)), "OUT_OF_PERIOD");
-        expect(ADMIN.createScreening(token, f.secondMovie(), form(f.hall(), next, 10)), "OUT_OF_PERIOD");
-        expect(ADMIN.createScreening(token, f.movie(), form(f.hall(), day.minusDays(8), 10)), "ALREADY_STARTED");
+        expect(ADMIN.createScreening(token, f.secondMovie(), form(f.hall(), day.minusDays(1), 10)), AdminErrorCode.OUT_OF_PERIOD);
+        expect(ADMIN.createScreening(token, f.secondMovie(), form(f.hall(), next, 10)), AdminErrorCode.OUT_OF_PERIOD);
+        expect(ADMIN.createScreening(token, f.movie(), form(f.hall(), day.minusDays(8), 10)), AdminErrorCode.ALREADY_STARTED);
 
         // 개봉일과 종영일이 같은 영화도 그날 밤에 시작하면 다음 날까지 상영할 수 있어야 함
         var late = form(f.hall(), day, 23);
@@ -139,7 +140,7 @@ public final class AdminScreeningSocketCheck {
         check(card.overnight() && card.end().equals(next.atTime(1, 0)), "종영일 심야 회차의 익일 종료");
         check(card.editable() && card.start().equals(late.start()), "미래 회차의 시작 시각과 편집 상태");
         var clash = ADMIN.createScreening(token, f.movie(), new ScreeningEdit(f.hall(), next.atTime(0, 30), Mode.FORM));
-        expect(clash, "TIME_CONFLICT");
+        expect(clash, AdminErrorCode.TIME_CONFLICT);
         check(clash.cards().equals(List.of(card)), "충돌 회차의 영화·관·시각 전달");
         long adjacent = saved(ADMIN.createScreening(token, f.movie(), form(f.hall(), next, 1)));
         var tomorrow = ADMIN.listScreenings(token, next);
@@ -150,28 +151,28 @@ public final class AdminScreeningSocketCheck {
         remove(token, adjacent);
 
         // 고객에게는 같은 번호의 조회·등록·수정·삭제를 모두 거절해야 함
-        expect(ADMIN.listScreenings(f.customer(), day), "ACCESS_DENIED");
-        expect(ADMIN.createScreening(f.customer(), f.movie(), late), "ACCESS_DENIED");
-        expect(ADMIN.updateScreening(f.customer(), first, late), "ACCESS_DENIED");
-        expect(ADMIN.deleteScreening(f.customer(), first), "ACCESS_DENIED");
+        expect(ADMIN.listScreenings(f.customer(), day), AdminErrorCode.ACCESS_DENIED);
+        expect(ADMIN.createScreening(f.customer(), f.movie(), late), AdminErrorCode.ACCESS_DENIED);
+        expect(ADMIN.updateScreening(f.customer(), first, late), AdminErrorCode.ACCESS_DENIED);
+        expect(ADMIN.deleteScreening(f.customer(), first), AdminErrorCode.ACCESS_DENIED);
         check(saved(ADMIN.updateScreening(token, first, late)) == first, "제자리 저장 시 번호 유지");
         for (Mode mode : List.of(Mode.MOVIE_DRAG, Mode.HALL_DRAG)) {
             expect(ADMIN.updateScreening(token, first, new ScreeningEdit(f.hall(), next.atTime(10, 0), mode)),
-                    "INVALID_MOVE");
+                    AdminErrorCode.INVALID_MOVE);
         }
         expect(ADMIN.updateScreening(token, first, new ScreeningEdit(f.secondHall(), day.atTime(22, 0),
-                Mode.MOVIE_DRAG)), "INVALID_MOVE");
+                Mode.MOVIE_DRAG)), AdminErrorCode.INVALID_MOVE);
         long shifted = saved(ADMIN.updateScreening(token, first,
                 new ScreeningEdit(f.hall(), day.atTime(22, 0), Mode.MOVIE_DRAG)));
         check(shifted != first, "영화별 드래그 후 새 번호");
-        expect(ADMIN.updateScreening(f.other(), first, late), "SCREENING_NOT_FOUND");
+        expect(ADMIN.updateScreening(f.other(), first, late), AdminErrorCode.SCREENING_NOT_FOUND);
         long moved = saved(ADMIN.updateScreening(token, shifted,
                 new ScreeningEdit(f.secondHall(), day.atTime(22, 0), Mode.HALL_DRAG)));
         check(moved != shifted && find(f, moved).hallId() == f.secondHall(), "상영관별 드래그로 관 변경");
         long again = saved(ADMIN.createScreening(token, f.secondMovie(), late));
         remove(token, again);
         remove(token, moved);
-        expect(ADMIN.deleteScreening(token, moved), "SCREENING_NOT_FOUND");
+        expect(ADMIN.deleteScreening(token, moved), AdminErrorCode.SCREENING_NOT_FOUND);
         System.out.println("PASS 관리자 권한, 상영 기간, 심야 충돌, 드래그와 재편성");
     }
 
@@ -193,7 +194,7 @@ public final class AdminScreeningSocketCheck {
             check(left.success() != right.success(), "동시에 신청한 두 영화 중 한 편만 저장");
             long id = saved(left.success() ? left : right);
             var rejected = left.success() ? right : left;
-            expect(rejected, "TIME_CONFLICT");
+            expect(rejected, AdminErrorCode.TIME_CONFLICT);
             check(rejected.cards().equals(List.of(find(f, id))), "충돌 응답과 실제 저장된 회차 일치");
             remove(f.admin(), id);
         }
@@ -222,10 +223,10 @@ public final class AdminScreeningSocketCheck {
         var card = find(f, current);
         check(card.booked() && !card.editable(), "확정 예매가 있는 회차 카드");
         var change = form(f.hall(), f.day(), 14);
-        expect(ADMIN.updateScreening(f.admin(), current, change), "ACTIVE_BOOKINGS");
+        expect(ADMIN.updateScreening(f.admin(), current, change), AdminErrorCode.ACTIVE_BOOKINGS);
         expect(ADMIN.updateScreening(f.admin(), current,
-                new ScreeningEdit(f.hall(), change.start(), Mode.HALL_DRAG)), "ACTIVE_BOOKINGS");
-        expect(ADMIN.deleteScreening(f.admin(), current), "ACTIVE_BOOKINGS");
+                new ScreeningEdit(f.hall(), change.start(), Mode.HALL_DRAG)), AdminErrorCode.ACTIVE_BOOKINGS);
+        expect(ADMIN.deleteScreening(f.admin(), current), AdminErrorCode.ACTIVE_BOOKINGS);
         check(find(f, current).equals(card), "거절 후 원본 유지");
 
         check(BOOKINGS.cancelBooking(f.customer(), original.bookingNumber()).success(), "확정 예매 취소");
@@ -280,7 +281,7 @@ public final class AdminScreeningSocketCheck {
             boolean expectedOrder = !ordered || paymentFirst == (order == Order.PAYMENT_FIRST);
             check(expectedOrder, "결제와 편성 처리 순서 " + order);
             if (paymentFirst) {
-                expect(moved, "ACTIVE_BOOKINGS");
+                expect(moved, AdminErrorCode.ACTIVE_BOOKINGS);
                 var ticket = paid.booking().summary();
                 check(ticket.showtimeId() == old && find(f, old).booked(), "결제 우선 시 원본 유지");
                 check(BOOKINGS.cancelBooking(f.customer(), ticket.bookingNumber()).success(), "경합 검사 예매 취소");
@@ -357,7 +358,7 @@ public final class AdminScreeningSocketCheck {
                 statement.executeUpdate(create);
                 try {
                     var result = ADMIN.updateScreening(f.admin(), id, form(f.hall(), f.day(), 11));
-                    expect(result, "SERVER_ERROR");
+                    expect(result, AdminErrorCode.SERVER_ERROR);
                     check(original.equals(find(f, id)), "새 회차 등록 실패 시 원본으로 복구");
                 } finally {
                     // 이 검사에서 만든 실패 조건만 해제함
@@ -396,8 +397,8 @@ public final class AdminScreeningSocketCheck {
             var card = new AdminScreeningDao().find(connection, id);
             var result = ADMIN.listScreenings(f.admin(), card.start().toLocalDate());
             check(card.started() && result.cards().contains(card), "이미 시작한 회차 표시");
-            expect(ADMIN.updateScreening(f.admin(), id, form(f.hall(), f.day(), 17)), "ALREADY_STARTED");
-            expect(ADMIN.deleteScreening(f.admin(), id), "ALREADY_STARTED");
+            expect(ADMIN.updateScreening(f.admin(), id, form(f.hall(), f.day(), 17)), AdminErrorCode.ALREADY_STARTED);
+            expect(ADMIN.deleteScreening(f.admin(), id), AdminErrorCode.ALREADY_STARTED);
         } finally {
             // 시작한 회차는 관리자 화면에서 지울 수 없어 이번에 생성한 테스트 회차만 편성에서 제외함
             String archive = """
@@ -440,8 +441,8 @@ public final class AdminScreeningSocketCheck {
                 check(statement.executeUpdate() == 1, "검사 회원 관리자 권한 회수");
             }
             try {
-                expect(ADMIN.listScreenings(token, f.day()), "ACCESS_DENIED");
-                expect(ADMIN.createScreening(token, f.movie(), form(f.hall(), f.day(), 9)), "ACCESS_DENIED");
+                expect(ADMIN.listScreenings(token, f.day()), AdminErrorCode.ACCESS_DENIED);
+                expect(ADMIN.createScreening(token, f.movie(), form(f.hall(), f.day(), 9)), AdminErrorCode.ACCESS_DENIED);
             } finally {
                 AUTH.logout(token);
             }
@@ -478,8 +479,8 @@ public final class AdminScreeningSocketCheck {
     }
 
     // 예상한 오류 코드와 서버의 실제 응답을 함께 확인함
-    private static void expect(ScreeningResult result, String expected) {
-        check(expected.equals(result.errorCode()), "기대 " + expected + ", 실제 " + result.errorCode());
+    private static void expect(ScreeningResult result, AdminErrorCode expected) {
+        check(expected == result.errorCode(), "기대 " + expected + ", 실제 " + result.errorCode());
     }
 
     // 처음 실패한 검사의 원인을 알 수 있도록 설명과 함께 중단함

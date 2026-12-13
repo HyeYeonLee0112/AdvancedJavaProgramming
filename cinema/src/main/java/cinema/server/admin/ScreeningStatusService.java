@@ -1,5 +1,6 @@
 package cinema.server.admin;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.ScreeningStatusResult;
 import cinema.server.auth.AuthService;
 import cinema.server.db.DbConnection;
@@ -20,11 +21,11 @@ public final class ScreeningStatusService {
         var denied = auth.requireAdmin(token);
         boolean rejected = denied.isPresent();
         if (rejected) {
-            return ScreeningStatusResult.failure(denied.orElseThrow().name());
+            return ScreeningStatusResult.failure(denied.orElseThrow());
         }
         boolean invalidId = screeningId <= 0;
         if (invalidId) {
-            return ScreeningStatusResult.failure("INVALID_INPUT");
+            return ScreeningStatusResult.failure(AdminErrorCode.INVALID_INPUT);
         }
 
         // 예매 취소와 임시 확보 만료를 바로 반영하기 위해 매번 새로 조회함
@@ -32,11 +33,11 @@ public final class ScreeningStatusService {
             var status = dao.find(connection, screeningId);
             boolean missing = status == null;
             if (missing) {
-                return ScreeningStatusResult.failure("SCREENING_NOT_FOUND");
+                return ScreeningStatusResult.failure(AdminErrorCode.SCREENING_NOT_FOUND);
             }
             return new ScreeningStatusResult(null, status);
         } catch (SQLException | IllegalStateException error) {
-            return ScreeningStatusResult.failure("SERVER_ERROR");
+            return ScreeningStatusResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 }

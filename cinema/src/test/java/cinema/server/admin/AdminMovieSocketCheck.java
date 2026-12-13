@@ -3,7 +3,7 @@ package cinema.server.admin;
 import cinema.client.transport.SocketAdminClient;
 import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketMovieClient;
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieSummary;
 import cinema.dto.admin.AdminMovieSummary.MovieStatus;
 import cinema.dto.admin.RegisterMovieRequest;
@@ -36,7 +36,7 @@ public final class AdminMovieSocketCheck {
         } finally {
             check(auth.logout(token).success(), "관리자 로그아웃");
         }
-        check(ADMIN.listMovies(token).errorCode() == AdminMovieErrorCode.SESSION_EXPIRED, "로그아웃 후 조회 거절");
+        check(ADMIN.listMovies(token).errorCode() == AdminErrorCode.SESSION_EXPIRED, "로그아웃 후 조회 거절");
         System.out.println("PASS S13 영화 관리");
     }
 
@@ -71,7 +71,7 @@ public final class AdminMovieSocketCheck {
         check(expired.status() == MovieStatus.ENDED, "종영일 경과 시 자동 종영");
         checkCard(expired, request);
         var invalid = ADMIN.updateEndDate(token, id, release.minusDays(1));
-        check(invalid.errorCode() == AdminMovieErrorCode.INVALID_INPUT, "개봉 전 종영일 거절");
+        check(invalid.errorCode() == AdminErrorCode.INVALID_INPUT, "개봉 전 종영일 거절");
         check(release.equals(findMovie(token, id).endDate()), "거절 후 기존 날짜 유지");
         check(ADMIN.updateEndDate(token, id, today).success(), "자동 종영작의 종영일 연장");
         check(findMovie(token, id).status() == MovieStatus.SHOWING, "오늘까지 연장하면 판매 재개");

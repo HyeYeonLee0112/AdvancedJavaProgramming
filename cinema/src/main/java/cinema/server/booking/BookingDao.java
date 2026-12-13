@@ -5,6 +5,7 @@ import cinema.dto.booking.BookingDetail.BookingStatus;
 import cinema.dto.booking.CreateBookingRequest;
 import cinema.dto.booking.PaymentMethod;
 import cinema.dto.booking.PriceQuote;
+import cinema.server.db.MovieSaleSql;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -239,15 +240,10 @@ final class BookingDao {
                 SELECT m.title, m.rating, m.runtime_minutes, a.name AS auditorium_name, CURRENT_TIMESTAMP AS db_now
                 FROM screenings s
                 JOIN movies m ON m.id = s.movie_id
-                  AND s.removed_at IS NULL
-                  AND m.is_showing = TRUE
-                  AND m.release_date <= CURRENT_DATE
-                  AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE)
-                  AND DATE(s.starts_at) >= m.release_date
-                  AND (m.end_date IS NULL OR DATE(s.starts_at) <= m.end_date)
+                  AND %s
                 JOIN auditoriums a ON a.auditorium_id = s.auditorium_id
                 WHERE s.screening_id = ?
-                """;
+                """.formatted(MovieSaleSql.SCREENING_ON_SALE);
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(1, showtimeId);
             try (var rows = statement.executeQuery()) {

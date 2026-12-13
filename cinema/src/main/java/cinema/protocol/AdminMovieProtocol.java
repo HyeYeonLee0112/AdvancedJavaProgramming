@@ -1,6 +1,6 @@
 package cinema.protocol;
 
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSaveResult;
 import cinema.dto.admin.AdminMovieSummary;
@@ -78,7 +78,7 @@ public final class AdminMovieProtocol {
     public static AdminMovieListResult readList(DataInputStream in) throws IOException {
         boolean failed = !in.readBoolean();
         if (failed) {
-            return AdminMovieListResult.failure(AdminMovieErrorCode.valueOf(in.readUTF()));
+            return AdminMovieListResult.failure(AdminErrorCode.valueOf(in.readUTF()));
         }
         int count = readCount(in);
         List<AdminMovieSummary> movies = new ArrayList<>();
@@ -113,7 +113,7 @@ public final class AdminMovieProtocol {
             return;
         }
         out.writeUTF(result.errorCode().name());
-        boolean blocked = result.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS;
+        boolean blocked = result.errorCode() == AdminErrorCode.ACTIVE_BOOKINGS;
         if (blocked) {
             out.writeInt(result.conflicts().size());
             for (var item : result.conflicts()) {
@@ -130,8 +130,8 @@ public final class AdminMovieProtocol {
         if (saved) {
             return AdminMovieSaveResult.success(in.readLong());
         }
-        var error = AdminMovieErrorCode.valueOf(in.readUTF());
-        boolean blocked = error == AdminMovieErrorCode.ACTIVE_BOOKINGS;
+        var error = AdminErrorCode.valueOf(in.readUTF());
+        boolean blocked = error == AdminErrorCode.ACTIVE_BOOKINGS;
         if (!blocked) {
             return AdminMovieSaveResult.failure(error);
         }

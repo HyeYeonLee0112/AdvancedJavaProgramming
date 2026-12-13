@@ -1,5 +1,6 @@
 package cinema.protocol;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.BookingStatsResult;
 import cinema.dto.admin.BookingStatsResult.Counts;
 import cinema.dto.admin.BookingStatsResult.MovieRow;
@@ -19,7 +20,7 @@ public final class BookingStatsProtocol {
         boolean success = result.success();
         out.writeBoolean(success);
         if (!success) {
-            out.writeUTF(result.errorCode());
+            out.writeUTF(result.errorCode().name());
             return;
         }
 
@@ -40,7 +41,7 @@ public final class BookingStatsProtocol {
     public static BookingStatsResult read(DataInputStream in) throws IOException {
         boolean success = in.readBoolean();
         if (!success) {
-            return BookingStatsResult.failure(in.readUTF());
+            return BookingStatsResult.failure(AdminErrorCode.valueOf(in.readUTF()));
         }
 
         int count = in.readInt();
