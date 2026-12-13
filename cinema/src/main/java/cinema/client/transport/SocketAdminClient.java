@@ -3,9 +3,11 @@ package cinema.client.transport;
 import cinema.dto.admin.AdminMovieErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSaveResult;
+import cinema.dto.admin.BookingStatsResult;
 import cinema.dto.admin.RegisterMovieRequest;
 import cinema.dto.admin.ScreeningEdit;
 import cinema.dto.admin.ScreeningResult;
+import cinema.dto.admin.ScreeningStatusResult;
 import cinema.protocol.AdminMovieProtocol;
 import cinema.protocol.AdminScreeningProtocol;
 import java.io.DataInputStream;
@@ -17,7 +19,7 @@ import java.net.SocketTimeoutException;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 
-// 관리자 요청마다 소켓을 열고 명령에 맞는 응답을 읽은 뒤 연결을 정리함
+// 영화 관리와 편성은 소켓으로 처리하고, 현황과 통계는 서버 연결 준비 상태를 반환함
 public final class SocketAdminClient implements AdminClient {
     private static final InetSocketAddress SERVER_ADDRESS = new InetSocketAddress("127.0.0.1", 5100);
     private static final int CONNECT_TIMEOUT_MILLIS = 2000;
@@ -154,5 +156,17 @@ public final class SocketAdminClient implements AdminClient {
         } catch (DateTimeException | IllegalArgumentException malformed) {
             return ScreeningResult.failure("SERVER_ERROR");
         }
+    }
+
+    // S15 서버 명령을 연결하기 전까지 실제 좌석이 비어 있는 경우와 구분함
+    @Override
+    public ScreeningStatusResult getScreeningBookingStatus(String sessionToken, long screeningId) {
+        return ScreeningStatusResult.failure("NOT_IMPLEMENTED");
+    }
+
+    // S16 서버 명령을 연결하기 전까지 실제 집계가 0건인 경우와 구분함
+    @Override
+    public BookingStatsResult getBookingStats(String sessionToken) {
+        return BookingStatsResult.failure("NOT_IMPLEMENTED");
     }
 }
