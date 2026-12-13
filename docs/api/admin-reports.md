@@ -128,6 +128,18 @@ if (loaded) {
 2. Eclipse의 Run Configurations → Environment에 테스트 관리자 `S13_EMAIL`, `S13_PASSWORD`와 실제 회차 번호 `SCREENING_ID`를 지정합니다.
 3. Run As → Java Application으로 실행합니다. 인원과 잔여석 출력 뒤 `PASS S15`가 나오면 성공입니다. 검사는 예매 데이터를 바꾸지 않습니다.
 
+## S16 실제 서버 검사
+
+`cinema/src/test/java/cinema/server/admin/BookingStatsSocketCheck.java`
+
+영화별 정렬과 전체 합계, 로그아웃 뒤 접근 거절을 검사함. 선택한 회차 번호는 필요하지 않습니다.
+
+1. 별도 테스트 DB에 연결한 `ServerMain`을 실행합니다. Eclipse의 Run Configurations → Environment에 테스트 관리자 `S13_EMAIL`, `S13_PASSWORD`를 설정합니다.
+2. Run As → Java Application으로 실행합니다. 영화별 통계와 전체 합계 뒤에 `PASS S16`이 표시되면 성공입니다.
+3. 원본 예매와도 대조하려면 Program arguments에 `--db`를 추가하고 검사 프로그램에 서버와 같은 `CINEMA_DB_URL`, `CINEMA_DB_USER`, `CINEMA_DB_PASSWORD`를 설정합니다. 서버 응답과 원본 조회 사이에 예매나 취소가 발생하면 값이 달라질 수 있으므로 다른 작업이 없는 테스트 DB에서 실행합니다.
+
+`--db`는 예매 원본의 확정 건수·확정 인원·취소 건수를 대조합니다. 누적 관객은 상영 종료 시각에 따라 달라지므로 [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)의 5-2에서 종료 1초 전과 종료 정각을 따로 비교합니다.
+
 ## 오류 처리
 
 먼저 `success()`를 확인합니다. 실패했을 때 `status()`는 비어 있고 통계의 `movies()`는 빈 목록입니다. 실패 시에는 이전 회차의 좌석도나 0건 통계를 표시하지 않습니다.
