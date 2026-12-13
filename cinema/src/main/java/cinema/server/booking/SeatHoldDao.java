@@ -24,8 +24,8 @@ final class SeatHoldDao {
             WHERE h.member_id = ? AND
             """;
 
-    // 회차를 잠근 뒤 좌석의 상영관과 마감 시각을 확인할 때 사용함
-    record Screening(long movieId, long auditoriumId, LocalDateTime startsAt) {}
+    // 신규 좌석 확보와 기존 확보 해제를 구분하도록 원본 회차 정보와 편성 제외 여부를 전달함
+    record Screening(long movieId, long auditoriumId, LocalDateTime startsAt, boolean removed) {}
 
     // 확보할 때 저장한 선택값과 만료·해제·확정 상태를 읽을 때 사용함
     record Hold(
@@ -50,9 +50,9 @@ final class SeatHoldDao {
 
     // 같은 회차의 좌석 상태를 한 번에 한 요청만 판단하도록 회차 행을 잠금 처리함
     static Screening lockScreening(Connection connection, long showtimeId) throws SQLException {
-        // 회차를 잠근 상태에서 상영관과 시작 시각을 조회함
+        // 기존 좌석 확보 해제와 취소 처리를 위해 편성에서 제외된 회차도 조회함
         String sql = """
-                SELECT movie_id, auditorium_id, starts_at
+                SELECT movie_id, auditorium_id, starts_at, removed_at IS NOT NULL AS removed
                 FROM screenings
                 WHERE screening_id = ?
                 FOR UPDATE
@@ -65,7 +65,7 @@ final class SeatHoldDao {
                     return null;
                 }
                 return new Screening(rows.getLong("movie_id"), rows.getLong("auditorium_id"),
-                        rows.getObject("starts_at", LocalDateTime.class));
+                        rows.getObject("starts_at", LocalDateTime.class), rows.getBoolean("removed"));
             }
         }
     }

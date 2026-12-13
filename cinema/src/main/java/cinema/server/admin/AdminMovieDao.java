@@ -100,11 +100,12 @@ final class AdminMovieDao {
 
     // 예매 확정과 같은 회차 행을 잠가 먼저 시작한 작업의 저장이 끝난 후 검사함
     void lockScreenings(Connection connection, long movieId) throws SQLException {
-        // 같은 영화의 회차를 번호 순으로 잠가 검사와 저장 사이의 예매를 방지함
+        // 현재 편성된 회차만 번호 순으로 잠가 검사와 저장 사이의 예매를 방지함
         String sql = """
                 SELECT screening_id
                 FROM screenings
                 WHERE movie_id = ?
+                  AND removed_at IS NULL
                 ORDER BY screening_id
                 FOR UPDATE
                 """;
@@ -122,13 +123,14 @@ final class AdminMovieDao {
     List<ConflictRow> findConflicts(
             Connection connection, long movieId, LocalDate endDate, boolean retire
     ) throws SQLException {
-        // 예매가 여러 건이어도 한 회차를 한 번만 반환함
+        // 이전 편성은 제외하고 확정 예매가 여러 건이어도 현재 회차를 한 번만 반환함
         String sql = """
                 SELECT s.screening_id, s.starts_at, a.name
                 FROM screenings s
                 JOIN movies m ON m.id = s.movie_id
                 JOIN auditoriums a ON a.auditorium_id = s.auditorium_id
                 WHERE s.movie_id = ?
+                  AND s.removed_at IS NULL
                   AND (? = TRUE OR DATE(s.starts_at) > ?)
                   AND TIMESTAMPADD(MINUTE, m.runtime_minutes, s.starts_at)
                       > CURRENT_TIMESTAMP
