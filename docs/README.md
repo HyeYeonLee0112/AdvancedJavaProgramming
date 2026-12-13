@@ -20,6 +20,7 @@
 | [프로젝트 구성](architecture.md) | Swing 화면, Java 소켓 서버, MySQL이 맡는 역할과 예매 처리 규칙 |
 | [서버 아키텍처 설계 지침](server/architecture-guidelines.md) | 계층별 책임, 트랜잭션 처리, 서비스 생성자 주입, 신규 기능 구현 예시와 리뷰 체크리스트 |
 | [데이터베이스 설계서](database/design.md) | 현재 MySQL의 ERD·필드·제약 조건과 MVP 3 변경 설계 |
+| [관리자 예매 현황·통계 API](api/admin-reports.md) | 서버 없이 회차별 좌석과 영화별 통계를 조회하는 예제, 화면별 연결 위치와 오류 처리 |
 | [개발 순서와 이슈](roadmap.md) | 프론트와 백엔드·서버의 MVP 1·2 작업, 화면과 서버의 연결 항목, 통합 확인 기준 |
 
 개발 진행 항목은 이슈에서 확인합니다. [열린 이슈](https://github.com/HyeYeonLee0112/AdvancedJavaProgramming/issues?q=is%3Aissue%20is%3Aopen)

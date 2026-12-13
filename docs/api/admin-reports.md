@@ -1,0 +1,121 @@
+# S15 회차별 예매 현황 · S16 통계
+
+화면에서는 `AdminClient`를 통해 조회합니다. 1차 작업에서는 `MockAdminClient`로 영화 선택부터 좌석도와 통계 표시까지 서버 없이 확인할 수 있습니다. 실제 앱의 관리자 로그인과 Swing 화면 연결은 변경하지 않습니다.
+
+| 메서드 | 응답 | 호출 시점 |
+| --- | --- | --- |
+| `listMovies(token)` | `AdminMovieListResult` | 관리자 영화 선택 목록을 열 때 |
+| `listScreenings(token, day)` | `ScreeningResult` | 관람일을 바꾸고 선택 영화의 회차를 찾을 때 |
+| `getScreeningBookingStatus(token, screeningId)` | `ScreeningStatusResult` | 시간표 카드 본문을 누르거나 회차를 바꿀 때 |
+| `getBookingStats(token)` | `BookingStatsResult` | 통계 탭을 열거나 새로고침할 때 |
+
+## 화면 시안에서 확인할 위치
+
+HTML 와이어프레임 v1.6에 예제 클라이언트의 조회 결과를 넣은 캡처입니다. 날짜는 캡처 당시의 한국 날짜이며, 실행할 때는 오늘과 내일을 선택합니다.
+
+| 화면 | 번호별 연결 위치 |
+| --- | --- |
+| [듄 1관](images/client-screens/s15-overview.png) · [같은 시간의 2관](images/client-screens/s15-second-hall.png) | ① 시간표 복귀 ② 영화 ③ 관람일 ④ 회차 번호 ⑤ 확정·전체·잔여 ⑥ 유형별 인원 ⑦ 좌석별 상태 ⑧ 범례 |
+| [다음 날 회차 없음](images/client-screens/s15-empty.png) | ① 날짜 변경 ② 회차 선택 해제 ③ 이전 좌석도를 지우고 빈 결과 표시 |
+| [전체·영화별 통계](images/client-screens/s16-overview.png) | ① 통계 조회 ② 누적 관객 ③ 확정 건수 ④ 확정 인원 ⑤ 취소 건수 ⑥ 영화별 집계 ⑦ 영화 목록의 상태를 영화 번호로 연결 |
+
+## 서버 없이 확인하기
+
+`cinema/src/main/java/cinema/client/transport/MockAdminClient.java`
+
+영화 목록, 시간표, 현황, 통계에 같은 예시 데이터를 제공함. 영화·회차 등록과 변경·삭제는 `ACCESS_DENIED`를 반환함.
+
+예제 클라이언트는 생성한 날의 한국 시각 18시를 기준으로 합니다. `MockAdminClient.ADMIN_TOKEN`은 예제 전용이며 실제 서버 인증에 사용할 수 없습니다.
+
+```java
+import cinema.client.transport.AdminClient;
+import cinema.client.transport.MockAdminClient;
+import java.time.LocalDate;
+import java.time.ZoneId;
+
+// 화면 담당자가 별도 실행 클래스에서 호출 흐름을 확인함
+public class AdminReportExample {
+    // 같은 회차 번호로 시간표와 좌석도를 연결하고 전체 통계를 한 번 조회함
+    public static void main(String[] args) {
+        AdminClient api = new MockAdminClient();
+        String token = MockAdminClient.ADMIN_TOKEN;
+        LocalDate day = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        var schedule = api.listScreenings(token, day);
+        boolean loaded = schedule.success();
+        if (!loaded) {
+            System.out.println(schedule.errorCode());
+            return;
+        }
+        for (var card : schedule.cards()) {
+            var result = api.getScreeningBookingStatus(token, card.screeningId());
+            boolean found = result.success();
+            if (found) {
+                var s = result.status();
+                System.out.println(s.title() + " " + s.hall() + " 잔여 " + s.remaining());
+            } else {
+                System.out.println(result.errorCode());
+            }
+        }
+        var stats = api.getBookingStats(token);
+        System.out.println(stats.success() ? stats.total() : stats.errorCode());
+    }
+}
+```
+
+## S15 회차 선택과 좌석도
+
+`cinema/src/main/java/cinema/dto/admin/ScreeningStatusResult.java`
+
+한 회차의 영화·관·시간, 유형별 확정 인원과 좌석 상태를 전달함.
+
+- 영화 선택 시 `schedule.cards()`에서 `movieId()`가 일치하는 카드만 표시합니다. 실제 화면에서는 선택한 카드 한 건의 `screeningId()`로 조회합니다. 화면에서 관리하는 날짜와 보기 모드를 유지하면 시간표로 돌아갈 때 복원할 수 있습니다.
+- 성공 시 `result.status()`에서 `title()`, `hall()`, `start()`, `end()`를 읽습니다. 종료일이 시작일보다 늦으면 익일로 표시합니다.
+- `confirmed()`의 `general()`, `youth()`, `senior()`, `preferential()`, `total()`로 확정 인원을 표시합니다. 한 예매의 1~6명 제한을 확인하는 `isValid()`는 회차 합계에 적용하지 않습니다.
+- `seats()`의 각 좌석에서 `seatName()`과 `status()`를 읽습니다. 확정은 `CONFIRMED`, 임시 확보는 `HELD`, 빈자리는 `AVAILABLE`입니다. `totalSeats()`는 전체, `remaining()`은 빈자리 수입니다.
+
+| 예제 관람일 | 회차 번호 | 상영 정보 | 확정·확보·잔여 |
+| --- | --- | --- | --- |
+| 오늘 | 101 | 듄 19시 1관 | 일반 2명·청소년 1명 A1~A3 확정, A4·A5 확보, 43석 남음 |
+| 오늘 | 102 | 듄 19시 2관 | 확정·확보 없음, 48석 남음 |
+| 어제 | 103 | 라라랜드 23시 30분 2관, 익일 01시 38분 종료 | 경로·우대 각 1명 확정, 46석 남음 |
+| 그 외 날짜 | 없음 | 빈 시간표 조회 성공 | 이전 선택과 좌석도를 비움 |
+
+## S16 전체 카드와 영화별 표
+
+`cinema/src/main/java/cinema/dto/admin/BookingStatsResult.java`
+
+영화별 집계 목록을 보관하고 같은 목록의 합계를 계산함.
+
+성공 시 `result.movies()`에서 각 영화의 `movieId()`, `title()`, `counts()`를 읽습니다. 누적 관객 내림차순이며 동률은 영화 번호 오름차순입니다. 종영작과 실적 0인 영화도 포함합니다. 상단에는 같은 응답의 `result.total()`을 사용합니다.
+
+| 값 | 기준 | 예제 합계 |
+| --- | --- | --- |
+| `audience()` | 상영 기간에 시작해 상영을 마친 확정 예매 기준 | 2명 |
+| `activeBookings()` | 예정 회차를 포함한 확정 예매 | 2건 |
+| `activePeople()` | 확정 예매의 관람 유형별 인원 합 | 5명 |
+| `cancellations()` | 취소된 예매 | 1건 |
+
+## 오류 처리와 실제 서버 전환
+
+`cinema/src/main/java/cinema/client/transport/SocketAdminClient.java`
+
+기존 영화 관리와 편성은 실제 소켓을 사용하고 S15·S16의 새 메서드 두 개만 서버 연결 전임을 반환함.
+
+먼저 `success()`를 확인합니다. 실패했을 때 `status()`는 비어 있고 통계의 `movies()`는 빈 목록입니다. 실패 시에는 이전 회차의 좌석도나 0건 통계를 표시하지 않습니다.
+
+| `errorCode()` | 재현 조건과 대응 |
+| --- | --- |
+| `SESSION_EXPIRED` | 예제 조회에 빈 토큰 또는 null을 전달. 로그인 안내 |
+| `ACCESS_DENIED` | 예제에 다른 토큰을 전달. 관리자 권한 안내 |
+| `INVALID_INPUT` | 회차 번호가 0 이하. 선택값 확인 |
+| `SCREENING_NOT_FOUND` | 예제에 없는 양수 번호. 날짜별 목록 재조회 |
+| `NOT_IMPLEMENTED` | 1차 작업의 실제 소켓 클라이언트에서 S15·S16 호출. 개발 중에는 예제 클라이언트 사용 |
+| `SERVER_ERROR`, `NETWORK_ERROR`, `REQUEST_TIMEOUT` | 실제 연결 이후 서버 오류·연결 중단·시간 초과 시 다시 조회 안내 |
+
+실제 명령을 연결한 뒤에는 `new SocketAdminClient()`와 관리자 로그인에서 발급한 세션 토큰을 함께 사용합니다. 예제의 고정 회차 번호는 실제 서버로 보내지 않습니다.
+
+`cinema/src/test/java/cinema/client/check/AdminReportClientCheck.java`
+
+서버 없이 예제 응답과 미연결 상태를 검사함. Eclipse에서 Run As → Java Application으로 실행합니다.
+
+관련 문서 · [S15 따라 하기](https://app.notion.com/p/435cadc494e081f2b6edee4583d7f5ab) · [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)
