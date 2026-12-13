@@ -13,7 +13,11 @@ public record ScreeningEdit(long hallId, LocalDateTime start, Mode mode) {
 
     // 상영관 번호와 편집 방식이 있고 시작 일시가 분 단위인지 확인함
     public boolean valid() {
-        boolean present = hallId > 0 && start != null && mode != null;
-        return present && start.getSecond() == 0 && start.getNano() == 0;
+        boolean validHallId = hallId > 0;
+        if (!validHallId) {
+            return false;
+        }
+        boolean hasRequiredValues = start != null && mode != null;
+        return hasRequiredValues && start.getSecond() == 0 && start.getNano() == 0;
     }
 }
