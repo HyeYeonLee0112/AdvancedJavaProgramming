@@ -153,10 +153,12 @@ public final class AdminScreeningSchedule extends JPanel {
     private final List<Hall> halls = new ArrayList<>();
     private final List<ScreeningCard> cards = new ArrayList<>();
 
-    private LocalDate selectedDate = LocalDate.of(2026, 12, 13);
+    private LocalDate selectedDate = LocalDate.now();
     private boolean groupByAuditorium = false;
     private ScreeningCard editingCard = null;
     private boolean isSavingOrDeleting = false;
+    private boolean isLoadingSchedules = false;
+    private String tableEmptyMessage = "해당 편성일에 등록된 상영 회차가 없습니다.";
     private final AtomicLong latestLoadSeq = new AtomicLong(0L);
 
     // 상단 시간표 카드 컴포넌트
@@ -229,6 +231,13 @@ public final class AdminScreeningSchedule extends JPanel {
         }
 
         final long reqSeq = latestLoadSeq.incrementAndGet();
+        isLoadingSchedules = true;
+        cards.clear();
+        editingCard = null;
+        tableEmptyMessage = targetDate + " 상영 시간표를 불러오는 중입니다...";
+        updateFormModeUI();
+        setActionButtonsEnabled(false);
+        refreshScheduleTable();
 
         new SwingWorker<LoadBundle, Void>() {
             @Override
@@ -244,6 +253,9 @@ public final class AdminScreeningSchedule extends JPanel {
                 if (reqSeq != latestLoadSeq.get()) {
                     return;
                 }
+
+                isLoadingSchedules = false;
+                setActionButtonsEnabled(!isSavingOrDeleting);
 
                 LoadBundle bundle;
                 try {
@@ -262,9 +274,13 @@ public final class AdminScreeningSchedule extends JPanel {
                 }
 
                 if (!bundle.screeningResult.success()) {
+                    tableEmptyMessage = targetDate + " 상영 시간표를 불러오지 못했습니다. 편성일을 다시 확인하거나 탭을 눌러 재조회해 주세요.";
+                    refreshScheduleTable();
                     handleScreeningError(bundle.screeningResult.errorCode(), "상영 시간표를 불러오지 못했습니다.");
                     return;
                 }
+
+                tableEmptyMessage = "해당 편성일에 등록된 상영 회차가 없습니다.";
 
                 if (bundle.movieListResult.success()) {
                     allMovieOptions.clear();
@@ -616,7 +632,7 @@ public final class AdminScreeningSchedule extends JPanel {
             emptyBox.setBorder(new CompoundBorder(
                     new LineBorder(UI.COLOR_BORDER, 1, true),
                     new EmptyBorder(32, 16, 32, 16)));
-            JLabel emptyMsg = new JLabel("해당 편성일에 등록된 상영 회차가 없습니다.", SwingConstants.CENTER);
+            JLabel emptyMsg = new JLabel(tableEmptyMessage, SwingConstants.CENTER);
             emptyMsg.setFont(UI.FONT_BODY);
             emptyMsg.setForeground(UI.COLOR_TEXT_SUB);
             emptyBox.add(emptyMsg, BorderLayout.CENTER);
@@ -828,7 +844,11 @@ public final class AdminScreeningSchedule extends JPanel {
                 new LineBorder(UI.COLOR_BORDER, 1, true),
                 new EmptyBorder(2, 7, 2, 7)
         ));
-        editBtn.addActionListener(e -> enterEditMode(card));
+        editBtn.addActionListener(e -> {
+            if (!isLoadingSchedules && card.start().toLocalDate().equals(selectedDate)) {
+                enterEditMode(card);
+            }
+        });
 
         rightTop.add(editBtn);
         block.add(rightTop, BorderLayout.EAST);
@@ -839,6 +859,9 @@ public final class AdminScreeningSchedule extends JPanel {
         MouseAdapter openStatusListener = new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
+                if (isLoadingSchedules || !card.start().toLocalDate().equals(selectedDate)) {
+                    return;
+                }
                 onOpenBookingStatus.accept(new SelectedScreeningRef(
                         card.screeningId(),
                         card.movieId(),
@@ -1062,7 +1085,7 @@ public final class AdminScreeningSchedule extends JPanel {
     }
 
     private void handleSaveSchedule() {
-        if (isSavingOrDeleting) {
+    	if (isSavingOrDeleting || isLoadingSchedules) {
             return;
         }
 

@@ -166,10 +166,10 @@ public final class AdminLoginPanel extends JPanel {
         }
 
         message.setText(switch (result.errorCode()) {
-            case ACCESS_DENIED -> "관리자 권한이 없는 계정이에요.";
-            case INVALID_CREDENTIALS -> "이메일 또는 비밀번호를 확인해 주세요.";
-            case INVALID_INPUT -> "이메일 형식과 비밀번호 길이(12~128자)를 확인해 주세요.";
-            case NETWORK_ERROR -> "서버에 연결할 수 없어요.";
+	        case ACCESS_DENIED -> "관리자 권한이 없는 계정이에요.";
+	        case INVALID_CREDENTIALS -> "이메일 또는 비밀번호를 확인해 주세요.";
+	        case INVALID_INPUT -> "이메일 형식과 비밀번호 길이(9~128자)를 확인해 주세요.";
+	        case NETWORK_ERROR -> "서버에 연결할 수 없어요.";
             case REQUEST_TIMEOUT -> "서버 응답이 늦어지고 있어요.";
             case SERVER_ERROR -> "서버에서 관리자 로그인을 처리하지 못했어요.";
             case null, default -> "관리자 로그인에 실패했어요.";

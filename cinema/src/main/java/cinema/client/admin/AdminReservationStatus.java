@@ -157,7 +157,7 @@ public final class AdminReservationStatus extends JPanel {
     private final Runnable onAdminLogout;
     private final Runnable onSessionInvalid;
 
-    private LocalDate selectedDate = LocalDate.of(2026, 12, 13);
+    private LocalDate selectedDate = LocalDate.now();
     private boolean updatingCombos = false;
     private final AtomicLong filterLoadSeq = new AtomicLong(0L);
     private final AtomicLong statusLoadSeq = new AtomicLong(0L);
@@ -169,13 +169,13 @@ public final class AdminReservationStatus extends JPanel {
 
     // 하단 예매 현황 카드 컴포넌트
     private final JLabel showtimeSubtitleLabel = new JLabel();
-    private final JLabel confirmedCountValue = new JLabel("0명");
-    private final JLabel totalSeatsValue = new JLabel("48석");
-    private final JLabel remainingSeatsValue = new JLabel("48석");
-    private final JLabel adultCountValue = new JLabel("0명");
-    private final JLabel youthCountValue = new JLabel("0명");
-    private final JLabel seniorCountValue = new JLabel("0명");
-    private final JLabel specialCountValue = new JLabel("0명");
+    private final JLabel confirmedCountValue = new JLabel("-");
+    private final JLabel totalSeatsValue = new JLabel("-");
+    private final JLabel remainingSeatsValue = new JLabel("-");
+    private final JLabel adultCountValue = new JLabel("-");
+    private final JLabel youthCountValue = new JLabel("-");
+    private final JLabel seniorCountValue = new JLabel("-");
+    private final JLabel specialCountValue = new JLabel("-");
 
     private final JPanel seatGridPanel = new JPanel();
     private final JLabel demoLegendLabel = new JLabel("임시 확보 (0석)");
@@ -305,16 +305,24 @@ public final class AdminReservationStatus extends JPanel {
     }
 
     private void loadShowtimesForCurrentSelection(Long targetScreeningId) {
+        statusLoadSeq.incrementAndGet();
+
+        ShowtimeOption prevShowtime = (ShowtimeOption) showtimeCombo.getSelectedItem();
+        final Long preservedScreeningId = targetScreeningId != null
+                ? targetScreeningId
+                : (prevShowtime != null && !prevShowtime.emptyPlaceholder ? prevShowtime.screeningId : null);
+
+        updatingCombos = true;
+        try {
+            showtimeCombo.removeAllItems();
+            showtimeCombo.addItem(ShowtimeOption.empty());
+            showtimeCombo.setEnabled(false);
+        } finally {
+            updatingCombos = false;
+        }
+
         MovieFilterOption selectedMovie = (MovieFilterOption) movieCombo.getSelectedItem();
         if (selectedMovie == null) {
-            updatingCombos = true;
-            try {
-                showtimeCombo.removeAllItems();
-                showtimeCombo.addItem(ShowtimeOption.empty());
-                showtimeCombo.setEnabled(false);
-            } finally {
-                updatingCombos = false;
-            }
             setNoShowtimesState("등록된 영화가 없습니다.");
             return;
         }
@@ -329,6 +337,8 @@ public final class AdminReservationStatus extends JPanel {
         final LocalDate queryDate = selectedDate;
         final long queryMovieId = selectedMovie.movieId;
         final String queryMovieTitle = selectedMovie.title;
+
+        setNoShowtimesState(queryMovieTitle + " · " + queryDate + " · 회차 목록을 불러오는 중입니다...");
 
         new SwingWorker<ScreeningResult, Void>() {
             @Override
@@ -364,11 +374,6 @@ public final class AdminReservationStatus extends JPanel {
                     }
                 }
 
-                ShowtimeOption prevShowtime = (ShowtimeOption) showtimeCombo.getSelectedItem();
-                Long desiredScreeningId = targetScreeningId != null
-                        ? targetScreeningId
-                        : (prevShowtime != null && !prevShowtime.emptyPlaceholder ? prevShowtime.screeningId : null);
-
                 updatingCombos = true;
                 try {
                     showtimeCombo.removeAllItems();
@@ -380,9 +385,9 @@ public final class AdminReservationStatus extends JPanel {
                             showtimeCombo.addItem(opt);
                         }
                         showtimeCombo.setEnabled(true);
-                        if (desiredScreeningId != null) {
+                        if (preservedScreeningId != null) {
                             for (int i = 0; i < showtimeCombo.getItemCount(); i++) {
-                                if (showtimeCombo.getItemAt(i).screeningId == desiredScreeningId) {
+                                if (showtimeCombo.getItemAt(i).screeningId == preservedScreeningId) {
                                     showtimeCombo.setSelectedIndex(i);
                                     break;
                                 }
@@ -735,15 +740,21 @@ public final class AdminReservationStatus extends JPanel {
 
     private void setNoShowtimesState(String subtitleMessage) {
         showtimeSubtitleLabel.setText(subtitleMessage);
-        confirmedCountValue.setText("0명");
-        totalSeatsValue.setText(DEFAULT_TOTAL_SEATS + "석");
-        remainingSeatsValue.setText(DEFAULT_TOTAL_SEATS + "석");
-        adultCountValue.setText("0명");
-        youthCountValue.setText("0명");
-        seniorCountValue.setText("0명");
-        specialCountValue.setText("0명");
-        demoLegendLabel.setText("임시 확보 (0석)");
-        rebuildSeatGrid(Collections.emptySet(), Collections.emptySet());
+        confirmedCountValue.setText("-");
+        totalSeatsValue.setText("-");
+        remainingSeatsValue.setText("-");
+        adultCountValue.setText("-");
+        youthCountValue.setText("-");
+        seniorCountValue.setText("-");
+        specialCountValue.setText("-");
+        demoLegendLabel.setText("임시 확보 (-)");
+        clearSeatGrid();
+    }
+
+    private void clearSeatGrid() {
+        seatGridPanel.removeAll();
+        seatGridPanel.revalidate();
+        seatGridPanel.repaint();
     }
 
     private void refreshStatusDisplay() {
@@ -764,7 +775,7 @@ public final class AdminReservationStatus extends JPanel {
         final long reqSeq = statusLoadSeq.incrementAndGet();
         final long targetScreeningId = current.screeningId;
 
-        showtimeSubtitleLabel.setText(
+        setNoShowtimesState(
                 current.movieTitle + " · " + current.date + " · " + current.timeRangeText + " · " + current.auditorium + " (조회 중...)"
         );
 

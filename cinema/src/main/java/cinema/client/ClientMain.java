@@ -73,6 +73,9 @@ public class ClientMain extends JFrame {
         final Long[] activeHoldId = {null};
         
         BookingClient bookingClient = new SocketBookingClient();
+        AuthClient authClient = new SocketAuthClient();
+        MovieClient movieClient = new SocketMovieClient();
+        AdminClient adminClient = new SocketAdminClient();
         final BookingHistoryPanel[] historyPanelHolder = new BookingHistoryPanel[1];
         final AuthPanel[] authPanelHolder = new AuthPanel[1];
         final AdminManageMovies[] adminManageMoviesHolder = new AdminManageMovies[1];
@@ -153,15 +156,42 @@ public class ClientMain extends JFrame {
                     if (paymentPanelHolder[0] != null) {
                         paymentPanelHolder[0].stopTimer();
                     }
-                    releaseActiveHold.run();
+
+                    final String tokenToLogout = sessionToken[0];
+                    final Long holdToRelease = activeHoldId[0];
+
+                    activeHoldId[0] = null;
                     isLoggedIn[0] = false;
                     sessionToken[0] = null;
                     pendingPaymentSelection[0] = null;
                     pendingPageAfterLogin[0] = null;
+
                     if (historyPanelHolder[0] != null) {
                         historyPanelHolder[0].clearBookings();
                     }
                     navBarPanel.setLoggedInUser(null);
+
+                    if (tokenToLogout != null && !tokenToLogout.isBlank()) {
+                        new SwingWorker<Void, Void>() {
+                            @Override
+                            protected Void doInBackground() {
+                                if (holdToRelease != null) {
+                                    try {
+                                        bookingClient.releaseSeatHold(
+                                                new ReleaseSeatHoldRequest(tokenToLogout, holdToRelease)
+                                        );
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                                try {
+                                    authClient.logout(tokenToLogout);
+                                } catch (Exception ignored) {
+                                }
+                                return null;
+                            }
+                        }.execute();
+                    }
+
                     JOptionPane.showMessageDialog(frame, "로그아웃됐어요.");
 
                     if ("CONFIRM".equals(currentPageKey)
@@ -177,11 +207,6 @@ public class ClientMain extends JFrame {
 
         cardLayout = new CardLayout();
         contentPanel = new JPanel(cardLayout);
-        
-        // client 객체 생성
-        AuthClient authClient = new SocketAuthClient();
-        MovieClient movieClient = new SocketMovieClient();
-        AdminClient adminClient = new SocketAdminClient();
         
         Runnable logoutAdmin = () -> {
             String tokenToLogout = adminToken[0];
@@ -517,7 +542,6 @@ public class ClientMain extends JFrame {
                 result -> {
                     adminToken[0] = result.sessionToken();
                     showPage("ADMIN_HOME");
-                    if (adminManageMoviesHolder[0] != null) { adminManageMoviesHolder[0].loadMovies(); }
                     if (adminManageMoviesHolder[0] != null) {
                         adminManageMoviesHolder[0].loadMovies();
                     }
