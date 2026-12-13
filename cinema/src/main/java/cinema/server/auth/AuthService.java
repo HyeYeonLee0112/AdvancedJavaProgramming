@@ -159,10 +159,10 @@ public final class AuthService {
         return email.length() <= 254 && EMAIL.matcher(email).matches();
     }
 
-    // 비밀번호에 공백 외 문자가 있는지 확인하고 12~128자 길이 제한을 적용함.
+    // 비밀번호에 공백 외 문자가 있는지 확인하고 9~128자 길이 제한을 적용함.
     private static boolean validPassword(String password) {
         return password != null && !password.isBlank()
-                && password.length() >= 12 && password.length() <= 128;
+                && password.length() >= 9 && password.length() <= 128;
     }
 
     // 오류 코드를 담은 공통 로그인 실패 응답을 생성함.
