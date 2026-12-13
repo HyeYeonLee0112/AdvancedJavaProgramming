@@ -403,7 +403,8 @@ public final class AdminScreeningSocketCheck {
             String archive = """
                     UPDATE screenings
                     SET removed_at = CURRENT_TIMESTAMP
-                    WHERE screening_id = ? AND movie_id = ?
+                    WHERE screening_id = ?
+                      AND movie_id = ?
                     """;
             try (var statement = connection.prepareStatement(archive)) {
                 statement.setLong(1, id);
@@ -420,7 +421,12 @@ public final class AdminScreeningSocketCheck {
         var member = AUTH.signUp(new SignUpRequest(email, password, "권한 회수 검사"));
         check(member.success(), "권한 검사 계정 가입");
         // 번호와 임의 생성한 이메일이 모두 일치하는 테스트 회원만 대상으로 지정함
-        String sql = "UPDATE members SET member_role = ? WHERE id = ? AND email = ?";
+        String sql = """
+                UPDATE members
+                SET member_role = ?
+                WHERE id = ?
+                  AND email = ?
+                """;
         try (var statement = connection.prepareStatement(sql)) {
             statement.setLong(2, member.memberId());
             statement.setString(3, email);
