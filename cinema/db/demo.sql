@@ -1,11 +1,11 @@
 -- 영화 예매 발표용 | MySQL 8.0 Workbench | 이 파일 전체를 한 번에 실행함 (Ctrl+Shift+Enter)
 -- 로컬 발표 전용 계정만 생성하며 평문 비밀번호는 저장소 밖에서 별도로 공유함
--- 관람객 A와 B는 각각 a@demo.test, b@demo.test 계정으로 접속함
+-- 관람객 mina와 jake는 각각 mina@demo.test, jake@demo.test 계정으로 접속함
 -- 관리자는 admin@demo.test 계정으로 접속함
--- 기존 시연 DB를 초기화하지 않으므로 최초 설치 또는 새 리허설용으로 사용함
+-- 기존 v2에서 재실행하면 최초 발급한 시연 계정 세 개만 갱신하고 예매 내역은 보존함
 --
 -- ServerMain 실행 설정의 CINEMA_DB_URL에서 DB 이름만 cinema_demo_v2로 바꾸고 서버를 재시작함
--- 기존 개발 DB와 이전 시연 DB는 건드리지 않으며 기존 데이터가 있으면 덮어쓰지 않음
+-- 기존 개발 DB와 이전 시연 DB는 건드리지 않으며 기존 회원이 직접 변경한 비밀번호는 덮어쓰지 않음
 -- 다른 날 새로 리허설하려면 파일 전체의 cinema_demo_v2를 cinema_demo_v3 등 미사용 이름으로 바꾸고 URL도 맞춤
 -- 날짜는 SQL을 처음 실행한 날 기준임. 발표 당일 새 스키마로 실행하는 것을 권장함
 --
@@ -26,12 +26,59 @@ CREATE DATABASE IF NOT EXISTS cinema_demo_v2 CHARACTER SET utf8mb4 COLLATE utf8m
 DELIMITER $$
 CREATE PROCEDURE cinema_demo_v2.install_presentation_5662350d()
 setup: BEGIN
-    -- 비어 있지 않은 스키마에서 회원이나 편성 정보를 덮어쓰지 않도록 건너뜀
+    -- 서버의 PBKDF2WithHmacSHA256 규격에 맞춰 계정마다 다른 솔트로 계산한 해시를 사용함
+    DECLARE changed_accounts INT DEFAULT 0;
+    DECLARE mina_salt BINARY(16) DEFAULT UNHEX('C2A01E98D2192612A1462933D1166323');
+    DECLARE mina_hash BINARY(32) DEFAULT UNHEX('1C121B1C988BA4F574AA78003F5CDC4836B6B66C770C347C72406692D1B3381C');
+    DECLARE jake_salt BINARY(16) DEFAULT UNHEX('2A1FAE8EE5D0E2B3511600E8E7239560');
+    DECLARE jake_hash BINARY(32) DEFAULT UNHEX('B31F02685E0094BC64F4546B595F3E13877DD8BD49BEF4FB5001B5107DB0E2DA');
+    DECLARE admin_salt BINARY(16) DEFAULT UNHEX('EA4084C2C5E5A20D5D2034496E9CA453');
+    DECLARE admin_hash BINARY(32) DEFAULT UNHEX('0F2859BD126418607942DD64792EF3501F62B2E213C538A421DFD2035D184631');
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    -- 기존 v2에서 회원 번호와 권한을 바꾸지 않고, 세 계정이 모두 원본과 일치할 때만 한 번에 변경함
     IF EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()) THEN
-        SELECT '기존 테이블 유지. 새로 준비하려면 빈 시연 스키마를 사용하세요.' AS 안내;
+        START TRANSACTION;
+        -- 기존 a@demo.test 계정의 해시와 권한을 확인하고 mina@demo.test 인증 정보로 갱신함
+        UPDATE members
+        SET email = 'mina@demo.test', display_name = 'mina',
+            password_salt = mina_salt, password_hash = mina_hash
+        WHERE email = 'a@demo.test' AND member_role = 'CUSTOMER'
+          AND password_iterations = 600000
+          AND password_hash = UNHEX('89E3F8961CE5E720925CE747AF4CAF28A5542E23C0E9BDACCF13A7936D454F4C');
+        SET changed_accounts = changed_accounts + ROW_COUNT();
+
+        -- 기존 b@demo.test 계정의 해시와 권한을 확인하고 jake@demo.test 인증 정보로 갱신함
+        UPDATE members
+        SET email = 'jake@demo.test', display_name = 'jake',
+            password_salt = jake_salt, password_hash = jake_hash
+        WHERE email = 'b@demo.test' AND member_role = 'CUSTOMER'
+          AND password_iterations = 600000
+          AND password_hash = UNHEX('3A4F6220FCD18EB15ECDC39EB8818856773C687C5CA57520B5A9924ABA363F05');
+        SET changed_accounts = changed_accounts + ROW_COUNT();
+
+        -- 기존 관리자 계정의 해시와 권한을 확인하고 비밀번호만 갱신함
+        UPDATE members
+        SET password_salt = admin_salt, password_hash = admin_hash
+        WHERE email = 'admin@demo.test' AND member_role = 'ADMIN'
+          AND password_iterations = 600000
+          AND password_hash = UNHEX('47113AC3DE6605CD76CF2A31C9F80E22C1AEBB7C5E404DAC80016557F3C51C28');
+        SET changed_accounts = changed_accounts + ROW_COUNT();
+
+        -- 기존 계정 일부를 사용자가 변경했다면 세 계정을 모두 그대로 유지함
+        IF changed_accounts = 3 THEN
+            COMMIT;
+            SELECT '시연 계정 3개 갱신 완료. 기존 예매와 편성은 유지함.' AS 안내;
+        ELSE
+            ROLLBACK;
+            SELECT '기존 데이터 유지. 이미 적용된 계정이거나 이전 시연 계정과 일치하지 않음.' AS 안내;
+        END IF;
         LEAVE setup;
     END IF;
-
 
 CREATE TABLE IF NOT EXISTS members (
     id BIGINT NOT NULL AUTO_INCREMENT,
@@ -464,12 +511,12 @@ EXECUTE seat_hold_release_migration;
 DEALLOCATE PREPARE seat_hold_release_migration;
 
 
--- 이 스키마에서만 쓸 로그인 세 개를 고유한 솔트와 Java와 동일한 방식의 비밀번호 해시로 생성함
+-- 새 시연 DB에서만 회원 세 명을 생성하고 기존 DB 갱신과 같은 인증 정보를 사용함
 INSERT INTO members (email, display_name, member_role, password_salt, password_hash, password_iterations)
 VALUES
-    ('a@demo.test','관람객 A','CUSTOMER',UNHEX('AB3E216A148440FE6E93E918175C3F67'),UNHEX('89E3F8961CE5E720925CE747AF4CAF28A5542E23C0E9BDACCF13A7936D454F4C'),600000),
-    ('b@demo.test','관람객 B','CUSTOMER',UNHEX('F2955A83665E666D3C6B456BB3FEEA0D'),UNHEX('3A4F6220FCD18EB15ECDC39EB8818856773C687C5CA57520B5A9924ABA363F05'),600000),
-    ('admin@demo.test','영화관 관리자','ADMIN',UNHEX('3F99A88A8D90AFB95C5DE36B90C9699B'),UNHEX('47113AC3DE6605CD76CF2A31C9F80E22C1AEBB7C5E404DAC80016557F3C51C28'),600000);
+    ('mina@demo.test', 'mina', 'CUSTOMER', mina_salt, mina_hash, 600000),
+    ('jake@demo.test', 'jake', 'CUSTOMER', jake_salt, jake_hash, 600000),
+    ('admin@demo.test', '영화관 관리자', 'ADMIN', admin_salt, admin_hash, 600000);
 SET @cinema_demo_v2_prepared = 1;
 END$$
 DELIMITER ;
@@ -509,7 +556,7 @@ seed: BEGIN
 
     -- 미리 준비한 시연 계정의 역할을 검사하고 실제 회원의 권한은 변경하지 않음
     IF (SELECT COUNT(*) FROM members
-        WHERE email IN ('a@demo.test', 'b@demo.test') AND member_role = 'CUSTOMER') <> 2
+        WHERE email IN ('mina@demo.test', 'jake@demo.test') AND member_role = 'CUSTOMER') <> 2
        OR NOT EXISTS (SELECT 1 FROM members WHERE email = 'admin@demo.test' AND member_role = 'ADMIN') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '시연 관람객 2명과 관리자 1명을 먼저 준비하세요.';
     END IF;
@@ -546,13 +593,13 @@ seed: BEGIN
     INSERT INTO demo_tickets (no, email, movie_id, starts_at, seat_row, first_seat,
                               adults, youth, seniors, special, status, attempt)
     VALUES
-        (1, 'a@demo.test', 1, TIMESTAMP(today - INTERVAL 1 DAY, '19:00:00'), 'C', 2, 2, 1, 0, 0, 'ACTIVE', UUID()),
-        (2, 'b@demo.test', 1, TIMESTAMP(today - INTERVAL 1 DAY, '19:00:00'), 'D', 6, 1, 0, 0, 0, 'ACTIVE', UUID()),
-        (3, 'a@demo.test', 2, TIMESTAMP(today - INTERVAL 1 DAY, '09:00:00'), 'B', 1, 1, 1, 0, 0, 'ACTIVE', UUID()),
-        (4, 'b@demo.test', 2, TIMESTAMP(today - INTERVAL 1 DAY, '09:00:00'), 'E', 3, 1, 0, 0, 0, 'ACTIVE', UUID()),
-        (5, 'b@demo.test', 2, TIMESTAMP(today - INTERVAL 1 DAY, '09:00:00'), 'F', 1, 2, 0, 0, 0, 'CANCELLED', UUID()),
-        (6, 'a@demo.test', 1, TIMESTAMP(today + INTERVAL 1 DAY, '19:00:00'), 'C', 3, 2, 1, 1, 0, 'ACTIVE', UUID()),
-        (7, 'b@demo.test', 1, TIMESTAMP(today + INTERVAL 1 DAY, '19:00:00'), 'D', 4, 1, 0, 0, 1, 'ACTIVE', UUID());
+        (1, 'mina@demo.test', 1, TIMESTAMP(today - INTERVAL 1 DAY, '19:00:00'), 'C', 2, 2, 1, 0, 0, 'ACTIVE', UUID()),
+        (2, 'jake@demo.test', 1, TIMESTAMP(today - INTERVAL 1 DAY, '19:00:00'), 'D', 6, 1, 0, 0, 0, 'ACTIVE', UUID()),
+        (3, 'mina@demo.test', 2, TIMESTAMP(today - INTERVAL 1 DAY, '09:00:00'), 'B', 1, 1, 1, 0, 0, 'ACTIVE', UUID()),
+        (4, 'jake@demo.test', 2, TIMESTAMP(today - INTERVAL 1 DAY, '09:00:00'), 'E', 3, 1, 0, 0, 0, 'ACTIVE', UUID()),
+        (5, 'jake@demo.test', 2, TIMESTAMP(today - INTERVAL 1 DAY, '09:00:00'), 'F', 1, 2, 0, 0, 0, 'CANCELLED', UUID()),
+        (6, 'mina@demo.test', 1, TIMESTAMP(today + INTERVAL 1 DAY, '19:00:00'), 'C', 3, 2, 1, 1, 0, 'ACTIVE', UUID()),
+        (7, 'jake@demo.test', 1, TIMESTAMP(today + INTERVAL 1 DAY, '19:00:00'), 'D', 4, 1, 0, 0, 1, 'ACTIVE', UUID());
 
     -- 예매와 좌석 점유가 모두 일치할 때만 확정함
     START TRANSACTION;
@@ -617,7 +664,7 @@ seed: BEGIN
       AND s.removed_at IS NULL;
 
     -- 실제 좌석 ID를 오름차순으로 묶어 Java의 seatKey 형식과 맞춤
-    UPDATE demo_tickets d
+    UPDATE demo_tickets d FORCE INDEX (PRIMARY)
     JOIN members u ON u.email = d.email
     JOIN auditoriums a ON a.name = d.hall
     JOIN screenings s ON s.movie_id = d.movie_id AND s.auditorium_id = a.auditorium_id
@@ -630,7 +677,8 @@ seed: BEGIN
             WHERE t.auditorium_id = a.auditorium_id AND t.seat_row = d.seat_row
               AND t.seat_number >= d.first_seat
               AND t.seat_number < d.first_seat + d.adults + d.youth + d.seniors + d.special
-        );
+        )
+    WHERE d.no > 0;
 
     -- 결제 1분 전에 확보했으므로 5분 확보 기한은 결제 4분 뒤로 기록함
     INSERT INTO seat_holds (member_id, attempt_id, screening_id, seat_key,
@@ -723,7 +771,7 @@ SELECT m.email, m.member_role, COUNT(DISTINCT CASE WHEN b.status = 'ACTIVE' THEN
 FROM cinema_demo_v2.members m
 LEFT JOIN cinema_demo_v2.bookings b ON b.member_id = m.id
 LEFT JOIN cinema_demo_v2.screenings s ON s.screening_id = b.screening_id
-WHERE m.email IN ('a@demo.test','b@demo.test','admin@demo.test')
+WHERE m.email IN ('mina@demo.test','jake@demo.test','admin@demo.test')
 GROUP BY m.id, m.email, m.member_role
 ORDER BY m.id;
 
