@@ -108,28 +108,21 @@ public class HomePanel extends JPanel {
     private void createPanel() {
         setLayout(new BorderLayout());
         setBackground(UI.COLOR_BG);
-        setBorder(new EmptyBorder(12, 24, 14, 24));
 
-        JPanel centeredWrapper = new JPanel(new BorderLayout()) {
-            @Override
-            public void doLayout() {
-                int w = getWidth();
-                int h = getHeight();
-                int targetW = Math.min(w, MAX_CONTENT_WIDTH);
-                int x = (w - targetW) / 2;
-                if (getComponentCount() > 0) {
-                    getComponent(0).setBounds(x, 0, targetW, h);
-                }
-            }
-        };
-        centeredWrapper.setOpaque(false);
+        // 홈 전체(배너 + 빠른예매 + 현재 상영작)를 세로로 담는 스크롤 컨테이너
+        JPanel pageBody = new ScrollablePagePanel();
+        pageBody.setLayout(new BoxLayout(pageBody, BoxLayout.Y_AXIS));
+        pageBody.setBackground(UI.COLOR_BG);
+        pageBody.setBorder(new EmptyBorder(12, 24, 24, 24));
 
         JPanel innerContent = new JPanel(new BorderLayout());
         innerContent.setOpaque(false);
+        innerContent.setMaximumSize(new Dimension(MAX_CONTENT_WIDTH, Integer.MAX_VALUE));
+        innerContent.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JPanel topSection = new JPanel(new BorderLayout(0, 10));
         topSection.setOpaque(false);
-        topSection.setBorder(new EmptyBorder(0, 0, 12, 0));
+        topSection.setBorder(new EmptyBorder(0, 0, 14, 0));
 
         topSection.add(createHeroBanner(), BorderLayout.CENTER);
         topSection.add(createQuickBookingBar(), BorderLayout.SOUTH);
@@ -137,8 +130,17 @@ public class HomePanel extends JPanel {
         innerContent.add(topSection, BorderLayout.NORTH);
         innerContent.add(createMovieListSection(), BorderLayout.CENTER);
 
-        centeredWrapper.add(innerContent);
-        add(centeredWrapper, BorderLayout.CENTER);
+        pageBody.add(innerContent);
+
+        JScrollPane pageScroll = new JScrollPane(pageBody);
+        pageScroll.setBorder(null);
+        pageScroll.setOpaque(false);
+        pageScroll.getViewport().setOpaque(false);
+        pageScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        pageScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        pageScroll.getVerticalScrollBar().setUnitIncrement(16);
+
+        add(pageScroll, BorderLayout.CENTER);
 
         addComponentListener(new ComponentAdapter() {
             @Override
@@ -406,20 +408,13 @@ public class HomePanel extends JPanel {
 
         section.add(header, BorderLayout.NORTH);
 
-        cardsGrid = new ScrollableGridPanel();
+        cardsGrid = new JPanel();
         cardsGrid.setOpaque(false);
         cardsGrid.setMinimumSize(new Dimension(0, 0));
 
-        cardsScrollPane = new JScrollPane(cardsGrid);
-        cardsScrollPane.setBorder(null);
-        cardsScrollPane.setOpaque(false);
-        cardsScrollPane.getViewport().setOpaque(false);
-        cardsScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        cardsScrollPane.getVerticalScrollBar().setUnitIncrement(16);
-
         rebuildMovieCards(5);
 
-        section.add(cardsScrollPane, BorderLayout.CENTER);
+        section.add(cardsGrid, BorderLayout.CENTER);
 
         return section;
     }
@@ -440,7 +435,6 @@ public class HomePanel extends JPanel {
         } else {
             cardsGrid.setLayout(new GridLayout(0, 2, 14, 14));
         }
-        cardsScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
 
         for (MovieSummary movie : topMovies) {
             JPanel card = createMovieCard(movie);
@@ -453,10 +447,9 @@ public class HomePanel extends JPanel {
     }
 
     private JPanel createMovieCard(MovieSummary movie) {
-        RoundedPanel card = new RoundedPanel(12, Color.WHITE);
+        RoundedPanel card = new RoundedPanel(12, Color.WHITE, UI.COLOR_BORDER);
         card.setLayout(new BorderLayout());
         card.setMinimumSize(new Dimension(0, 0));
-        card.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
 
         // 포스터 이미지
         URL posterUrl = movie.posterRef() == null
@@ -738,7 +731,7 @@ public class HomePanel extends JPanel {
         return btn;
     }
 
-    private class ScrollableGridPanel extends JPanel implements Scrollable {
+    private static class ScrollablePagePanel extends JPanel implements Scrollable {
         @Override
         public Dimension getPreferredScrollableViewportSize() {
             return getPreferredSize();
@@ -756,7 +749,7 @@ public class HomePanel extends JPanel {
 
         @Override
         public boolean getScrollableTracksViewportWidth() {
-            return true; // 창 가로가 줄어들면 cardsGrid 가로도 즉시 같이 줄어듦
+            return true;
         }
 
         @Override
@@ -768,11 +761,17 @@ public class HomePanel extends JPanel {
     static class RoundedPanel extends JPanel {
         private final int radius;
         private Color bgColor;
+        private Color borderColor;
         private ImageIcon bgImage;
 
         public RoundedPanel(int radius, Color bgColor) {
+            this(radius, bgColor, null);
+        }
+
+        public RoundedPanel(int radius, Color bgColor, Color borderColor) {
             this.radius = radius;
             this.bgColor = bgColor;
+            this.borderColor = borderColor;
             setOpaque(false);
         }
 
@@ -788,11 +787,13 @@ public class HomePanel extends JPanel {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-            Shape clip = new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), radius, radius);
+            int w = getWidth();
+            int h = getHeight();
+            Shape clip = new RoundRectangle2D.Double(0, 0, w, h, radius, radius);
             g2.setClip(clip);
 
             if (bgImage != null && bgImage.getIconWidth() > 0) {
-                g2.drawImage(bgImage.getImage(), 0, 0, getWidth(), getHeight(), this);
+                g2.drawImage(bgImage.getImage(), 0, 0, w, h, this);
             } else if (bgColor != null) {
                 g2.setColor(bgColor);
                 g2.fill(clip);
@@ -800,6 +801,19 @@ public class HomePanel extends JPanel {
 
             g2.dispose();
             super.paintComponent(g);
+        }
+
+        @Override
+        protected void paintBorder(Graphics g) {
+            if (borderColor == null) {
+                super.paintBorder(g);
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(borderColor);
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            g2.dispose();
         }
     }
 }
