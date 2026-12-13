@@ -59,7 +59,7 @@ import java.util.concurrent.TimeUnit;
 
 // 좌석 확보·결제, 예매 조회·취소와 영화 판매 기간을 실제 소켓과 MySQL에서 검사함
 // cinema_s7_test에 members.sql → member_roles.sql → movies.sql → movie_end_date.sql을 적용함
-// 이어서 showtimes.sql → seat_holds.sql → bookings.sql을 적용함
+// 이어서 showtimes.sql → seat_holds.sql → bookings.sql → screening_schedule.sql을 적용함
 // Eclipse 실행 설정에 CINEMA_DB_URL, CINEMA_DB_USER, CINEMA_DB_PASSWORD를 지정하고 5100 포트를 비워 둠
 // DB 계정에 테스트 스키마의 읽기·쓰기 및 TRIGGER 권한이 있어야 함
 // 이 검사가 서버를 별도로 실행하며 테스트 회원과 상영관·회차는 확인용으로 테스트 DB에 남김
@@ -106,6 +106,7 @@ public final class BookingSocketCheck {
             System.out.println("PASS S09 소켓·MySQL 통합 검증");
             checkSalePeriod(createFixture("S13"));
             checkAdminSales();
+            checkReplacedShowtime(createFixture("S14"));
         } finally {
             server.destroy();
             boolean stopped = server.waitFor(5, TimeUnit.SECONDS);
@@ -983,6 +984,61 @@ public final class BookingSocketCheck {
                                                 PaymentMethod method, int expectedTotal, UUID requestId) {
         return new CreateBookingRequest(user.sessionToken(), holdId, showtime, AUDIENCE,
                 seats, method, expectedTotal, requestId);
+    }
+
+    // 결제 도중 편성이 바뀌면 이전 번호의 신규 판매만 차단하고 취소 내역과 확보 해제를 유지하는지 확인함
+    private static void checkReplacedShowtime(Fixture fixture) throws SQLException {
+        var movies = new SocketMovieClient();
+        var seats = List.of(fixture.a1(), fixture.a2());
+        long oldId = addShowtime(fixture, "22:15:00");
+        var ticket = bookForHistory(fixture.first(), oldId, seats);
+        var original = ticket.detail().summary();
+        String owner = fixture.first().sessionToken();
+        check(CLIENT.cancelBooking(owner, original.bookingNumber()).success(), "편성 변경 전 예매 취소");
+
+        // 다른 회원이 같은 좌석을 확보한 채 결제 화면을 보고 있는 상황을 준비함
+        var buyer = fixture.second();
+        var held = hold(buyer, oldId, seats);
+        var quote = new QuoteRequest(oldId, AUDIENCE);
+        int total = CLIENT.getQuote(quote).quote().totalAmount();
+        var payment = booking(buyer, oldId, held.holdId(), seats, PaymentMethod.CARD, total, UUID.randomUUID());
+
+        // 이 검사에서 만든 회차만 편성에서 제외하고 같은 관의 다른 시각에 새 회차를 추가함
+        String archive = "UPDATE screenings SET removed_at = CURRENT_TIMESTAMP WHERE screening_id = ?";
+        executeUpdate(archive, oldId);
+        long newId = addShowtime(fixture, "23:15:00");
+        LocalDate day = original.startsAt().toLocalDate();
+        var shows = movies.listShowtimes(new ShowtimeQuery(fixture.movieId(), day, TimeBand.ALL));
+        check(shows.success() && shows.showtimes().size() == 1
+                && shows.showtimes().getFirst().showtimeId() == newId, "영화별 목록에 새 회차만 표시");
+        var all = movies.listShowtimes(new ShowtimeQuery(null, day, TimeBand.ALL));
+        check(all.success() && all.showtimes().stream().noneMatch(show -> show.showtimeId() == oldId),
+                "빠른예매에서 이전 회차 제외");
+        check(movies.getSeatMap(oldId).errorCode() == SeatMapErrorCode.SHOWTIME_NOT_FOUND, "이전 회차 좌석 조회 거절");
+        check(CLIENT.getQuote(quote).errorCode() == QuoteErrorCode.SHOWTIME_NOT_FOUND, "이전 회차 금액 조회 거절");
+        var retry = CLIENT.holdSeats(holdRequest(fixture.first(), oldId, seats));
+        check(retry.errorCode() == SeatHoldErrorCode.SHOWTIME_NOT_FOUND, "이전 회차 신규 확보 거절");
+        check(CLIENT.createBooking(payment).errorCode() == BookingErrorCode.SHOWTIME_NOT_FOUND, "이전 회차 결제 거절");
+        check(bookingCount(payment) == 0, "편성 제외 후 신규 예매 미저장");
+
+        // 이전 좌석 확보는 새 회차로 옮기지 않으며 기존 번호로 직접 해제할 수 있어야 함
+        checkSeatMap(fixture, newId, SeatStatus.AVAILABLE);
+        check(claimCount(held.holdId(), "HELD") == seats.size(), "이전 회차의 임시 확보 유지");
+        var release = new ReleaseSeatHoldRequest(buyer.sessionToken(), held.holdId());
+        check(CLIENT.releaseSeatHold(release).isEmpty(), "이전 회차의 임시 확보 해제");
+        check(claimCount(held.holdId(), "HELD") == 0, "해제한 좌석 점유 제거");
+
+        // 취소한 표의 목록·상세와 최초 결제 요청 재조회에는 원래 관과 시작 시각을 사용함
+        var detail = CLIENT.getMyBooking(owner, original.bookingNumber());
+        check(detail.success() && detail.booking().summary().status() == BookingStatus.CANCELLED, "취소 내역 보존");
+        var cancelled = detail.booking().summary();
+        check(cancelled.showtimeId() == oldId && cancelled.startsAt().equals(original.startsAt())
+                && cancelled.auditoriumName().equals(original.auditoriumName()), "예매 당시 회차 정보 보존");
+        check(CLIENT.listMyBookings(owner).bookings().contains(cancelled), "목록에 취소한 표 유지");
+        var recovered = CLIENT.createBooking(ticket.request());
+        check(recovered.success() && recovered.booking().summary().equals(cancelled), "재시도 시 원래 취소 내역 반환");
+        check(bookingCount(ticket.request()) == 1, "기존 요청으로 중복 예매 방지");
+        System.out.println("PASS S14 이전 회차 판매 차단, 기존 확보 해제와 예매 내역 보존");
     }
 
     // 테스트 전용 스키마인지 먼저 확인함
