@@ -10,48 +10,60 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
+import javax.swing.SwingWorker;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 import javax.swing.border.MatteBorder;
 
 import cinema.client.UI;
+import cinema.client.transport.AdminClient;
+import cinema.dto.admin.AdminMovieListResult;
+import cinema.dto.admin.AdminMovieSummary;
+import cinema.dto.admin.BookingStatsResult;
+import cinema.dto.admin.BookingStatsResult.Counts;
+import cinema.dto.admin.BookingStatsResult.MovieRow;
 
 public final class AdminStatistics extends JPanel {
 
-    // 백엔드 소켓 API 연동 전까지 임시 목업 데이터를 사용하기 위한 전환 플래그
-    private static final boolean USE_MOCK_DATA = true;
-
-    /** 추후 백엔드 영화별 통계 API 응답 1건과 매핑할 전용 DTO */
+    /** 백엔드 영화별 통계 API 응답 1건과 매핑할 전용 DTO */
     public static final class MovieStatApiDto {
         public long movieId;
         public String title;
-        public String status; // SHOWING, UPCOMING, ENDED, SUSPENDED
-        public int cumulativeAudience;
-        public int confirmedBookings;
-        public int confirmedAudience;
-        public int canceledBookings;
+        public String status; // SHOWING, UPCOMING, ENDED, SUSPENDED, UNKNOWN
+        public long cumulativeAudience;
+        public long confirmedBookings;
+        public long confirmedAudience;
+        public long canceledBookings;
 
         public MovieStatApiDto(
                 long movieId,
                 String title,
                 String status,
-                int cumulativeAudience,
-                int confirmedBookings,
-                int confirmedAudience,
-                int canceledBookings
+                long cumulativeAudience,
+                long confirmedBookings,
+                long confirmedAudience,
+                long canceledBookings
         ) {
             this.movieId = movieId;
             this.title = title;
@@ -63,19 +75,19 @@ public final class AdminStatistics extends JPanel {
         }
     }
 
-    /** 추후 백엔드 전체 통계 API 응답과 매핑할 전용 DTO */
+    /** 백엔드 전체 통계 API 응답과 매핑할 전용 DTO */
     public static final class AdminStatisticsApiPayload {
-        public int totalCumulativeAudience;
-        public int totalConfirmedBookings;
-        public int totalConfirmedAudience;
-        public int totalCanceledBookings;
+        public long totalCumulativeAudience;
+        public long totalConfirmedBookings;
+        public long totalConfirmedAudience;
+        public long totalCanceledBookings;
         public List<MovieStatApiDto> movieStats;
 
         public AdminStatisticsApiPayload(
-                int totalCumulativeAudience,
-                int totalConfirmedBookings,
-                int totalConfirmedAudience,
-                int totalCanceledBookings,
+                long totalCumulativeAudience,
+                long totalConfirmedBookings,
+                long totalConfirmedAudience,
+                long totalCanceledBookings,
                 List<MovieStatApiDto> movieStats
         ) {
             this.totalCumulativeAudience = totalCumulativeAudience;
@@ -86,10 +98,24 @@ public final class AdminStatistics extends JPanel {
         }
     }
 
+    private static final class StatsLoadBundle {
+        final BookingStatsResult statsResult;
+        final AdminMovieListResult movieListResult;
+
+        StatsLoadBundle(BookingStatsResult statsResult, AdminMovieListResult movieListResult) {
+            this.statsResult = statsResult;
+            this.movieListResult = movieListResult;
+        }
+    }
+
+    private final AdminClient adminClient;
+    private final Supplier<String> adminTokenSupplier;
     private final Consumer<String> onSelectTab;
     private final Runnable onAdminLogout;
+    private final Runnable onSessionInvalid;
 
     private final List<MovieStatApiDto> movieStatList = new ArrayList<>();
+    private final AtomicLong latestLoadSeq = new AtomicLong(0L);
 
     // 상단 전체 통계 카드 값 라벨
     private final JLabel totalCumulativeValue = new JLabel("0명");
@@ -100,10 +126,19 @@ public final class AdminStatistics extends JPanel {
     // 하단 영화별 통계 테이블 컨테이너
     private final JPanel tableContainer = new JPanel();
 
-    public AdminStatistics(Consumer<String> onSelectTab, Runnable onAdminLogout) {
+    public AdminStatistics(
+            AdminClient adminClient,
+            Supplier<String> adminTokenSupplier,
+            Consumer<String> onSelectTab,
+            Runnable onAdminLogout,
+            Runnable onSessionInvalid
+    ) {
         super(new BorderLayout(0, 16));
+        this.adminClient = Objects.requireNonNull(adminClient, "adminClient");
+        this.adminTokenSupplier = Objects.requireNonNull(adminTokenSupplier, "adminTokenSupplier");
         this.onSelectTab = Objects.requireNonNull(onSelectTab, "onSelectTab");
         this.onAdminLogout = Objects.requireNonNull(onAdminLogout, "onAdminLogout");
+        this.onSessionInvalid = Objects.requireNonNull(onSessionInvalid, "onSessionInvalid");
 
         setBackground(UI.COLOR_BG);
         setBorder(new EmptyBorder(24, 40, 24, 40));
@@ -111,33 +146,104 @@ public final class AdminStatistics extends JPanel {
         add(createTopHeaderAndTabs(), BorderLayout.NORTH);
         add(createScrollableBody(), BorderLayout.CENTER);
 
-        if (USE_MOCK_DATA) {
-            initDummyData();
-        } else {
-            loadStatisticsFromApi();
-        }
+        rebuildMovieStatsTable();
+
+        // 명세서: ADMIN_STATS 패널이 표시될 때 loadStatisticsFromApi() 실행
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent e) {
+                loadStatisticsFromApi();
+            }
+        });
     }
 
-    private void initDummyData() {
-        List<MovieStatApiDto> items = new ArrayList<>();
-        items.add(new MovieStatApiDto(1L, "듄", "SHOWING", 1, 1, 1, 0));
-        items.add(new MovieStatApiDto(2L, "극장판 치이카와: 인어 섬의 비밀", "SHOWING", 0, 0, 0, 1));
-        items.add(new MovieStatApiDto(3L, "라라랜드", "SHOWING", 0, 0, 0, 0));
-        items.add(new MovieStatApiDto(4L, "최종면접", "SHOWING", 0, 0, 0, 0));
-        items.add(new MovieStatApiDto(5L, "폴2: 데드포인트", "SHOWING", 0, 0, 0, 0));
-
-        applyStatisticsData(new AdminStatisticsApiPayload(1, 1, 1, 1, items));
+    /** 로그아웃·세션 만료·조회 실패 시 이전 통계 값을 초기화함 */
+    public void clearStatistics() {
+        latestLoadSeq.incrementAndGet();
+        applyStatisticsData(new AdminStatisticsApiPayload(0L, 0L, 0L, 0L, List.of()));
     }
 
-    /** 추후 백엔드 통계 조회 API 연결 진입점 */
+    /** 전체·영화별 통계 및 상태 배지용 영화 목록 조회 */
     public void loadStatisticsFromApi() {
-        if (USE_MOCK_DATA) {
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            clearStatistics();
             return;
         }
-        // TODO: SwingWorker에서 adminClient.getStatistics(adminToken) 호출 후 applyStatisticsData(payload) 반영
+
+        final long reqSeq = latestLoadSeq.incrementAndGet();
+
+        new SwingWorker<StatsLoadBundle, Void>() {
+            @Override
+            protected StatsLoadBundle doInBackground() {
+                BookingStatsResult statsResult = adminClient.getBookingStats(token);
+                AdminMovieListResult movieListResult = adminClient.listMovies(token);
+                return new StatsLoadBundle(statsResult, movieListResult);
+            }
+
+            @Override
+            protected void done() {
+                // 조회 중 계정이 바뀌었거나 로그아웃했으면 이전 응답을 무시함
+                if (reqSeq != latestLoadSeq.get()) {
+                    return;
+                }
+                String currentToken = adminTokenSupplier.get();
+                if (currentToken == null || !currentToken.equals(token)) {
+                    clearStatistics();
+                    return;
+                }
+
+                StatsLoadBundle bundle;
+                try {
+                    bundle = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    bundle = new StatsLoadBundle(BookingStatsResult.failure("SERVER_ERROR"), null);
+                } catch (ExecutionException e) {
+                    bundle = new StatsLoadBundle(BookingStatsResult.failure("SERVER_ERROR"), null);
+                }
+
+                BookingStatsResult result = bundle.statsResult;
+                if (!result.success()) {
+                    clearStatistics();
+                    handleStatsError(result.errorCode());
+                    return;
+                }
+
+                Map<Long, String> statusById = new HashMap<>();
+                if (bundle.movieListResult != null && bundle.movieListResult.success()) {
+                    for (AdminMovieSummary item : bundle.movieListResult.movies()) {
+                        statusById.put(item.movieId(), item.status().name());
+                    }
+                }
+
+                Counts total = result.total();
+                List<MovieStatApiDto> rows = new ArrayList<>();
+                for (MovieRow movie : result.movies()) {
+                    Counts c = movie.counts();
+                    rows.add(new MovieStatApiDto(
+                            movie.movieId(),
+                            movie.title(),
+                            statusById.getOrDefault(movie.movieId(), "UNKNOWN"),
+                            c.audience(),
+                            c.activeBookings(),
+                            c.activePeople(),
+                            c.cancellations()
+                    ));
+                }
+
+                applyStatisticsData(new AdminStatisticsApiPayload(
+                        total.audience(),
+                        total.activeBookings(),
+                        total.activePeople(),
+                        total.cancellations(),
+                        rows
+                ));
+            }
+        }.execute();
     }
 
-    /** API 또는 목업 데이터를 받아 상단 KPI와 하단 영화별 통계 테이블을 갱신함 */
+    /** API 응답 데이터를 받아 상단 KPI와 하단 영화별 통계 테이블을 갱신함 */
     public void applyStatisticsData(AdminStatisticsApiPayload payload) {
         totalCumulativeValue.setText(String.format("%,d명", payload.totalCumulativeAudience));
         totalConfirmedBookingsValue.setText(String.format("%,d건", payload.totalConfirmedBookings));
@@ -149,6 +255,25 @@ public final class AdminStatistics extends JPanel {
             movieStatList.addAll(payload.movieStats);
         }
         rebuildMovieStatsTable();
+    }
+
+    private void handleStatsError(String errorCode) {
+        if ("SESSION_EXPIRED".equals(errorCode)) {
+            JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if ("ACCESS_DENIED".equals(errorCode)) {
+            JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        String msg = switch (errorCode != null ? errorCode : "") {
+            case "NETWORK_ERROR" -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
+            case "REQUEST_TIMEOUT" -> "서버 응답 대기 시간이 초과되었습니다. 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
+            default -> "통계 데이터를 불러오지 못했습니다. 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
+        };
+        JOptionPane.showMessageDialog(this, msg, "조회 오류", JOptionPane.WARNING_MESSAGE);
     }
 
     private JPanel createTopHeaderAndTabs() {
@@ -198,6 +323,8 @@ public final class AdminStatistics extends JPanel {
 
         if (!active) {
             tab.addActionListener(e -> onSelectTab.accept(targetKey));
+        } else {
+            tab.addActionListener(e -> loadStatisticsFromApi());
         }
         return tab;
     }
@@ -296,7 +423,7 @@ public final class AdminStatistics extends JPanel {
 
         return card;
     }
-    
+
     private void rebuildMovieStatsTable() {
         tableContainer.removeAll();
 
@@ -306,7 +433,7 @@ public final class AdminStatistics extends JPanel {
 
         double[] colWeights = { 0.44, 0.14, 0.14, 0.14, 0.14 };
 
-        // 1. 테이블 헤더 행 (gridy = 0, 누적 관객 수 옆 화살표 없음)
+        // 1. 테이블 헤더 행
         addTableCell(grid, createHeaderLabel("영화", SwingConstants.LEFT),
                 0, 0, colWeights[0], UI.COLOR_TABLE_HEADER_BG, true, false, true);
         addTableCell(grid, createHeaderLabel("누적 관객 수", SwingConstants.RIGHT),
@@ -431,7 +558,7 @@ public final class AdminStatistics extends JPanel {
         Color bg;
         Color fg;
 
-        switch (status) {
+        switch (status != null ? status : "UNKNOWN") {
             case "UPCOMING" -> {
                 labelText = "개봉 예정";
                 bg = UI.COLOR_BADGE_UPCOMING_BG;
@@ -447,10 +574,15 @@ public final class AdminStatistics extends JPanel {
                 bg = UI.COLOR_BADGE_ENDED_BG;
                 fg = UI.COLOR_BADGE_ENDED_FG;
             }
-            default -> {
+            case "SHOWING" -> {
                 labelText = "상영 중";
                 bg = UI.COLOR_BADGE_SHOWING_BG;
                 fg = UI.COLOR_BADGE_SHOWING_FG;
+            }
+            default -> {
+                labelText = "상태 미확인";
+                bg = UI.COLOR_BADGE_ENDED_BG;
+                fg = UI.COLOR_BADGE_ENDED_FG;
             }
         }
 

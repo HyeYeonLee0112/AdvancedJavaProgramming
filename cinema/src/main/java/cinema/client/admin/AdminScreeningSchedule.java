@@ -787,7 +787,7 @@ public final class AdminScreeningSchedule extends JPanel {
         primaryLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         String endText = card.overnight()
-                ? "익일 " + card.end().toLocalTime().format(TIME_FMT)
+                ? card.end().toLocalDate() + " " + card.end().toLocalTime().format(TIME_FMT)
                 : card.end().toLocalTime().format(TIME_FMT);
         JLabel timeLabel = new JLabel(card.start().toLocalTime().format(TIME_FMT) + "–" + endText);
         timeLabel.setFont(new Font(UI.FONT, Font.PLAIN, 11));
@@ -1009,7 +1009,7 @@ public final class AdminScreeningSchedule extends JPanel {
             boolean nextDay = !endDt.toLocalDate().equals(selectedDate);
 
             String text = nextDay
-                    ? "익일 " + endDt.toLocalTime().format(TIME_FMT)
+                    ? endDt.toLocalDate() + " " + endDt.toLocalTime().format(TIME_FMT)
                     : endDt.toLocalTime().format(TIME_FMT);
             endTimeDisplayLabel.setText(text);
             endTimeDisplayLabel.setForeground(UI.COLOR_TEXT_MAIN);
@@ -1172,8 +1172,8 @@ public final class AdminScreeningSchedule extends JPanel {
         }
         StringBuilder sb = new StringBuilder();
         for (ScreeningCard c : conflictCards) {
-            String endStr = c.overnight()
-                    ? "익일 " + c.end().toLocalTime().format(TIME_FMT)
+        	String endStr = c.overnight()
+                    ? c.end().toLocalDate() + " " + c.end().toLocalTime().format(TIME_FMT)
                     : c.end().toLocalTime().format(TIME_FMT);
             sb.append(c.hallName())
               .append("의 ")

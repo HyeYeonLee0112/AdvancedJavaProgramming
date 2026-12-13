@@ -77,6 +77,8 @@ public class ClientMain extends JFrame {
         final AuthPanel[] authPanelHolder = new AuthPanel[1];
         final AdminManageMovies[] adminManageMoviesHolder = new AdminManageMovies[1];
         final AdminScreeningSchedule[] adminScreeningScheduleHolder = new AdminScreeningSchedule[1];
+        final AdminReservationStatus[] adminReservationStatusHolder = new AdminReservationStatus[1];
+        final AdminStatistics[] adminStatisticsHolder = new AdminStatistics[1];
 
         Runnable releaseActiveHold = () -> {
             Long holdToRelease = activeHoldId[0];
@@ -189,6 +191,12 @@ public class ClientMain extends JFrame {
             }
             if (adminScreeningScheduleHolder[0] != null) {
                 adminScreeningScheduleHolder[0].clearSchedules();
+            }
+            if (adminReservationStatusHolder[0] != null) {
+                adminReservationStatusHolder[0].clearStatus();
+            }
+            if (adminStatisticsHolder[0] != null) {
+                adminStatisticsHolder[0].clearStatistics();
             }
             if (tokenToLogout != null) {
                 new SwingWorker<Void, Void>() {
@@ -525,6 +533,8 @@ public class ClientMain extends JFrame {
                 adminManageMoviesHolder[0].loadMovies();
             } else if ("ADMIN_SCHEDULE".equals(targetTab) && adminScreeningScheduleHolder[0] != null) {
                 adminScreeningScheduleHolder[0].loadSchedules();
+            } else if ("ADMIN_STATUS".equals(targetTab) && adminReservationStatusHolder[0] != null) {
+                adminReservationStatusHolder[0].loadMoviesAndShowtimes();
             }
         };
 
@@ -535,6 +545,12 @@ public class ClientMain extends JFrame {
             }
             if (adminScreeningScheduleHolder[0] != null) {
                 adminScreeningScheduleHolder[0].clearSchedules();
+            }
+            if (adminReservationStatusHolder[0] != null) {
+                adminReservationStatusHolder[0].clearStatus();
+            }
+            if (adminStatisticsHolder[0] != null) {
+                adminStatisticsHolder[0].clearStatistics();
             }
             showPage("ADMIN_AUTH");
         };
@@ -552,21 +568,34 @@ public class ClientMain extends JFrame {
                 adminClient,
                 () -> adminToken[0],
                 switchAdminTab,
-                selectedRef -> showPage("ADMIN_STATUS"),
+                selectedRef -> {
+                    showPage("ADMIN_STATUS");
+                    if (adminReservationStatusHolder[0] != null) {
+                        adminReservationStatusHolder[0].openFromSchedule(selectedRef);
+                    }
+                },
                 logoutAdmin,
                 onAdminSessionInvalid
         );
         adminScreeningScheduleHolder[0] = adminScreeningSchedule;
 
         AdminReservationStatus adminReservationStatus = new AdminReservationStatus(
-                targetTab -> showPage(targetTab),
-                logoutAdmin
+                adminClient,
+                () -> adminToken[0],
+                switchAdminTab,
+                logoutAdmin,
+                onAdminSessionInvalid
         );
+        adminReservationStatusHolder[0] = adminReservationStatus;
 
         AdminStatistics adminStatistics = new AdminStatistics(
-                targetTab -> showPage(targetTab),
-                logoutAdmin
+                adminClient,
+                () -> adminToken[0],
+                switchAdminTab,
+                logoutAdmin,
+                onAdminSessionInvalid
         );
+        adminStatisticsHolder[0] = adminStatistics;
 
         contentPanel.add(adminLoginPanel, "ADMIN_AUTH");
         contentPanel.add(adminManageMovies, "ADMIN_HOME");

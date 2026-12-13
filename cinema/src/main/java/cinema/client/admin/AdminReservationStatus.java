@@ -20,18 +20,18 @@ import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -43,6 +43,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
+import javax.swing.SwingWorker;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
@@ -51,83 +52,32 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
 import cinema.client.UI;
+import cinema.client.admin.AdminScreeningSchedule.SelectedScreeningRef;
+import cinema.client.transport.AdminClient;
+import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminMovieListResult;
+import cinema.dto.admin.AdminMovieSummary;
+import cinema.dto.admin.AdminMovieSummary.MovieStatus;
+import cinema.dto.admin.ScreeningCard;
+import cinema.dto.admin.ScreeningResult;
+import cinema.dto.admin.ScreeningStatusResult;
+import cinema.dto.admin.ScreeningStatusResult.Status;
+import cinema.dto.booking.AudienceCounts;
+import cinema.dto.movie.SeatInfo;
+import cinema.dto.movie.SeatStatus;
 
 public final class AdminReservationStatus extends JPanel {
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
     private static final char[] ROW_LABELS = { 'A', 'B', 'C', 'D', 'E', 'F' };
     private static final int COLS_PER_ROW = 8;
-    private static final int TOTAL_SEATS = ROW_LABELS.length * COLS_PER_ROW; // 48석
+    private static final int DEFAULT_TOTAL_SEATS = ROW_LABELS.length * COLS_PER_ROW; // 48석
 
-    // 백엔드 소켓 API 연동 전까지 임시 목업 데이터를 사용하기 위한 전환 플래그
-    private static final boolean USE_MOCK_DATA = true;
-
-    /** 좌석 상태 구분 */
+    /** 좌석 타일 렌더링용 상태 구분 */
     public enum SeatState {
         AVAILABLE, // 선택 가능
         BOOKED,    // 예매 확정
-        DEMO_HELD  // 시연 점유
-    }
-
-    /** 추후 백엔드 좌석 상태 조회 API 응답 1건과 매핑할 전용 DTO */
-    public static final class SeatStatusApiDto {
-        public String seatCode;
-        public SeatState state;
-
-        public SeatStatusApiDto(String seatCode, SeatState state) {
-            this.seatCode = seatCode;
-            this.state = state;
-        }
-    }
-
-    /** 추후 백엔드 회차별 예매 현황 API 응답 전체와 매핑할 전용 DTO */
-    public static final class ShowtimeStatusApiPayload {
-        public long showtimeId;
-        public long movieId;
-        public String movieTitle;
-        public String movieStatusLabel;
-        public LocalDate screeningDate;
-        public LocalDateTime startsAt;
-        public LocalDateTime endsAt;
-        public String auditoriumName;
-        public int totalSeats;
-        public int adultCount;
-        public int youthCount;
-        public int seniorCount;
-        public int specialCount;
-        public List<SeatStatusApiDto> seats;
-
-        public ShowtimeStatusApiPayload(
-                long showtimeId,
-                long movieId,
-                String movieTitle,
-                String movieStatusLabel,
-                LocalDate screeningDate,
-                LocalDateTime startsAt,
-                LocalDateTime endsAt,
-                String auditoriumName,
-                int totalSeats,
-                int adultCount,
-                int youthCount,
-                int seniorCount,
-                int specialCount,
-                List<SeatStatusApiDto> seats
-        ) {
-            this.showtimeId = showtimeId;
-            this.movieId = movieId;
-            this.movieTitle = movieTitle;
-            this.movieStatusLabel = movieStatusLabel;
-            this.screeningDate = screeningDate;
-            this.startsAt = startsAt;
-            this.endsAt = endsAt;
-            this.auditoriumName = auditoriumName;
-            this.totalSeats = totalSeats;
-            this.adultCount = adultCount;
-            this.youthCount = youthCount;
-            this.seniorCount = seniorCount;
-            this.specialCount = specialCount;
-            this.seats = seats;
-        }
+        DEMO_HELD  // 임시 확보
     }
 
     private static final class MovieFilterOption {
@@ -135,10 +85,19 @@ public final class AdminReservationStatus extends JPanel {
         final String title;
         final String statusLabel;
 
-        MovieFilterOption(long movieId, String title, String statusLabel) {
-            this.movieId = movieId;
-            this.title = title;
-            this.statusLabel = statusLabel;
+        MovieFilterOption(AdminMovieSummary summary) {
+            this.movieId = summary.movieId();
+            this.title = summary.title();
+            this.statusLabel = toStatusLabel(summary.status());
+        }
+
+        private static String toStatusLabel(MovieStatus status) {
+            return switch (status) {
+                case UPCOMING -> "개봉 예정";
+                case ENDED -> "종영";
+                case SUSPENDED -> "판매 중지";
+                default -> "상영 중";
+            };
         }
 
         @Override
@@ -148,81 +107,60 @@ public final class AdminReservationStatus extends JPanel {
     }
 
     private static final class ShowtimeOption {
-        final long showtimeId;
+        final boolean emptyPlaceholder;
+        final long screeningId;
         final long movieId;
         final String movieTitle;
         final LocalDate date;
-        final LocalTime startTime;
-        final int runtimeMinutes;
+        final String timeRangeText;
         final String auditorium;
-        final int adultCount;
-        final int youthCount;
-        final int seniorCount;
-        final int specialCount;
-        final Set<String> bookedSeats;
-        final Set<String> demoHeldSeats;
 
-        ShowtimeOption(
-                long showtimeId,
-                long movieId,
-                String movieTitle,
-                LocalDate date,
-                LocalTime startTime,
-                int runtimeMinutes,
-                String auditorium,
-                int adultCount,
-                int youthCount,
-                int seniorCount,
-                int specialCount,
-                Set<String> bookedSeats,
-                Set<String> demoHeldSeats
-        ) {
-            this.showtimeId = showtimeId;
-            this.movieId = movieId;
-            this.movieTitle = movieTitle;
-            this.date = date;
-            this.startTime = startTime;
-            this.runtimeMinutes = runtimeMinutes;
-            this.auditorium = auditorium;
-            this.adultCount = adultCount;
-            this.youthCount = youthCount;
-            this.seniorCount = seniorCount;
-            this.specialCount = specialCount;
-            this.bookedSeats = bookedSeats;
-            this.demoHeldSeats = demoHeldSeats;
+        ShowtimeOption(ScreeningCard card) {
+            this.emptyPlaceholder = false;
+            this.screeningId = card.screeningId();
+            this.movieId = card.movieId();
+            this.movieTitle = card.title();
+            this.date = card.start().toLocalDate();
+            String endStr = card.overnight()
+                    ? card.end().toLocalDate() + " " + card.end().toLocalTime().format(TIME_FMT)
+                    : card.end().toLocalTime().format(TIME_FMT);
+            this.timeRangeText = card.start().toLocalTime().format(TIME_FMT) + " ~ " + endStr;
+            this.auditorium = card.hallName();
         }
 
-        int getConfirmedCount() {
-            return adultCount + youthCount + seniorCount + specialCount;
+        private ShowtimeOption() {
+            this.emptyPlaceholder = true;
+            this.screeningId = -1L;
+            this.movieId = -1L;
+            this.movieTitle = "";
+            this.date = null;
+            this.timeRangeText = "";
+            this.auditorium = "";
         }
 
-        int getRemainingSeats() {
-            return Math.max(0, TOTAL_SEATS - bookedSeats.size() - demoHeldSeats.size());
-        }
-
-        String formatEndTimeText() {
-            LocalDateTime startDt = LocalDateTime.of(date, startTime);
-            LocalDateTime endDt = startDt.plusMinutes(runtimeMinutes);
-            boolean nextDay = !endDt.toLocalDate().equals(date);
-            return nextDay
-                    ? endDt.toLocalDate() + " " + endDt.toLocalTime().format(TIME_FMT)
-                    : endDt.toLocalTime().format(TIME_FMT);
+        static ShowtimeOption empty() {
+            return new ShowtimeOption();
         }
 
         @Override
         public String toString() {
-            return startTime.format(TIME_FMT) + " · " + auditorium;
+            if (emptyPlaceholder) {
+                return "회차 없음";
+            }
+            return timeRangeText.substring(0, 5) + " · " + auditorium;
         }
     }
 
+    private final AdminClient adminClient;
+    private final Supplier<String> adminTokenSupplier;
     private final Consumer<String> onSelectTab;
     private final Runnable onAdminLogout;
-
-    private final List<MovieFilterOption> movieOptions = new ArrayList<>();
-    private final List<ShowtimeOption> allShowtimes = new ArrayList<>();
+    private final Runnable onSessionInvalid;
 
     private LocalDate selectedDate = LocalDate.of(2026, 12, 13);
     private boolean updatingCombos = false;
+    private final AtomicLong filterLoadSeq = new AtomicLong(0L);
+    private final AtomicLong statusLoadSeq = new AtomicLong(0L);
 
     // 상단 필터 컴포넌트
     private final JComboBox<MovieFilterOption> movieCombo = new JComboBox<>();
@@ -240,100 +178,231 @@ public final class AdminReservationStatus extends JPanel {
     private final JLabel specialCountValue = new JLabel("0명");
 
     private final JPanel seatGridPanel = new JPanel();
-    private final JLabel demoLegendLabel = new JLabel("시연 점유 (0석)");
+    private final JLabel demoLegendLabel = new JLabel("임시 확보 (0석)");
 
-    public AdminReservationStatus(Consumer<String> onSelectTab, Runnable onAdminLogout) {
+    public AdminReservationStatus(
+            AdminClient adminClient,
+            Supplier<String> adminTokenSupplier,
+            Consumer<String> onSelectTab,
+            Runnable onAdminLogout,
+            Runnable onSessionInvalid
+    ) {
         super(new BorderLayout(0, 14));
+        this.adminClient = Objects.requireNonNull(adminClient, "adminClient");
+        this.adminTokenSupplier = Objects.requireNonNull(adminTokenSupplier, "adminTokenSupplier");
         this.onSelectTab = Objects.requireNonNull(onSelectTab, "onSelectTab");
         this.onAdminLogout = Objects.requireNonNull(onAdminLogout, "onAdminLogout");
+        this.onSessionInvalid = Objects.requireNonNull(onSessionInvalid, "onSessionInvalid");
 
         setBackground(UI.COLOR_BG);
         setBorder(new EmptyBorder(24, 40, 24, 40));
 
-        if (USE_MOCK_DATA) {
-            initDummyData();
-        } else {
-            loadInitialFiltersFromApi();
-        }
-
         add(createTopHeaderAndTabs(), BorderLayout.NORTH);
         add(createScrollableBody(), BorderLayout.CENTER);
 
-        rebuildShowtimeCombo();
+        setNoShowtimesState("영화를 선택해 주세요.");
     }
 
-    private void initDummyData() {
-        movieOptions.add(new MovieFilterOption(1L, "듄", "상영 중"));
-        movieOptions.add(new MovieFilterOption(2L, "극장판 치이카와: 인어 섬의 비밀", "상영 중"));
-        movieOptions.add(new MovieFilterOption(3L, "폴2: 데드포인트", "상영 중"));
-        movieOptions.add(new MovieFilterOption(4L, "최종면접", "상영 중"));
-        movieOptions.add(new MovieFilterOption(5L, "라라랜드", "상영 중"));
+    /** 관리자 로그아웃 또는 세션 만료 시 필터와 좌석 현황을 초기화함 */
+    public void clearStatus() {
+        filterLoadSeq.incrementAndGet();
+        statusLoadSeq.incrementAndGet();
+        updatingCombos = true;
+        try {
+            movieCombo.removeAllItems();
+            showtimeCombo.removeAllItems();
+            showtimeCombo.addItem(ShowtimeOption.empty());
+            showtimeCombo.setEnabled(false);
+        } finally {
+            updatingCombos = false;
+        }
+        setNoShowtimesState("선택된 회차가 없습니다.");
+    }
 
-        for (MovieFilterOption opt : movieOptions) {
-            movieCombo.addItem(opt);
+    /** 예매 현황 탭 직접 진입 시 영화 목록과 현재 관람일의 회차를 조회함 */
+    public void loadMoviesAndShowtimes() {
+        loadMoviesAndSelect(null, null);
+    }
+
+    /** 상영 편성 시간표 카드 본문 클릭 시 해당 영화·날짜·회차를 자동 선택해 조회함 */
+    public void openFromSchedule(SelectedScreeningRef ref) {
+        if (ref == null) {
+            loadMoviesAndShowtimes();
+            return;
+        }
+        selectedDate = ref.screeningDate();
+        updatingCombos = true;
+        try {
+            dateField.setText(selectedDate.toString());
+        } finally {
+            updatingCombos = false;
+        }
+        loadMoviesAndSelect(ref.movieId(), ref.screeningId());
+    }
+
+    private void loadMoviesAndSelect(Long targetMovieId, Long targetScreeningId) {
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            clearStatus();
+            return;
         }
 
-        LocalDate baseDate = LocalDate.of(2026, 12, 13);
-        Set<String> demo8 = new HashSet<>(Arrays.asList("A1", "A2", "B4", "C1", "C8", "D3", "E5", "F7"));
+        final long reqSeq = filterLoadSeq.incrementAndGet();
 
-        // 1) 듄 11:00 · 1관 (시안 사진과 동일한 데이터)
-        allShowtimes.add(new ShowtimeOption(
-                101L, 1L, "듄", baseDate, LocalTime.of(11, 0), 155, "1관",
-                0, 0, 0, 0,
-                Collections.emptySet(), demo8
-        ));
-        // 듄 16:30 · 1관 (예매 확정 샘플 포함)
-        allShowtimes.add(new ShowtimeOption(
-                102L, 1L, "듄", baseDate, LocalTime.of(16, 30), 155, "1관",
-                3, 1, 1, 0,
-                new HashSet<>(Arrays.asList("C4", "C5", "D4", "D5", "E4")),
-                new HashSet<>(Arrays.asList("A1", "B2", "F8"))
-        ));
-        // 2) 극장판 치이카와 11:00 · 2관
-        allShowtimes.add(new ShowtimeOption(
-                103L, 2L, "극장판 치이카와: 인어 섬의 비밀", baseDate, LocalTime.of(11, 0), 99, "2관",
-                2, 2, 0, 0,
-                new HashSet<>(Arrays.asList("B4", "B5", "C4", "C5")),
-                new HashSet<>(Arrays.asList("A1", "A8", "F1", "F8"))
-        ));
-        // 3) 폴2: 데드포인트 15:30 · 1관
-        allShowtimes.add(new ShowtimeOption(
-                104L, 3L, "폴2: 데드포인트", baseDate, LocalTime.of(15, 30), 98, "1관",
-                1, 0, 0, 1,
-                new HashSet<>(Arrays.asList("D3", "D4")),
-                demo8
-        ));
-        // 4) 최종면접 19:00 · 1관
-        allShowtimes.add(new ShowtimeOption(
-                105L, 4L, "최종면접", baseDate, LocalTime.of(19, 0), 107, "1관",
-                4, 0, 1, 0,
-                new HashSet<>(Arrays.asList("C3", "C4", "C5", "C6", "D6")),
-                new HashSet<>(Arrays.asList("A2", "E5"))
-        ));
-        // 5) 라라랜드 19:00 · 2관 & 23:30 · 2관
-        allShowtimes.add(new ShowtimeOption(
-                106L, 5L, "라라랜드", baseDate, LocalTime.of(19, 0), 128, "2관",
-                2, 1, 0, 0,
-                new HashSet<>(Arrays.asList("D4", "D5", "E4")),
-                demo8
-        ));
-        allShowtimes.add(new ShowtimeOption(
-                107L, 5L, "라라랜드", baseDate, LocalTime.of(23, 30), 128, "2관",
-                2, 0, 0, 0,
-                new HashSet<>(Arrays.asList("E3", "E4")),
-                new HashSet<>(Arrays.asList("A1", "A2", "B4", "F7"))
-        ));
+        new SwingWorker<AdminMovieListResult, Void>() {
+            @Override
+            protected AdminMovieListResult doInBackground() {
+                return adminClient.listMovies(token);
+            }
+
+            @Override
+            protected void done() {
+                if (reqSeq != filterLoadSeq.get()) {
+                    return;
+                }
+
+                AdminMovieListResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                } catch (ExecutionException e) {
+                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                }
+
+                if (!result.success()) {
+                    handleMovieListError(result.errorCode());
+                    return;
+                }
+
+                MovieFilterOption prevSelected = (MovieFilterOption) movieCombo.getSelectedItem();
+                Long desiredMovieId = targetMovieId != null
+                        ? targetMovieId
+                        : (prevSelected != null ? prevSelected.movieId : null);
+
+                updatingCombos = true;
+                try {
+                    movieCombo.removeAllItems();
+                    for (AdminMovieSummary m : result.movies()) {
+                        movieCombo.addItem(new MovieFilterOption(m));
+                    }
+                    if (desiredMovieId != null) {
+                        for (int i = 0; i < movieCombo.getItemCount(); i++) {
+                            if (movieCombo.getItemAt(i).movieId == desiredMovieId) {
+                                movieCombo.setSelectedIndex(i);
+                                break;
+                            }
+                        }
+                    }
+                } finally {
+                    updatingCombos = false;
+                }
+
+                loadShowtimesForCurrentSelection(targetScreeningId);
+            }
+        }.execute();
     }
 
-    /** 추후 백엔드 영화/회차 필터 초기화 API 연결 진입점 */
-    private void loadInitialFiltersFromApi() {
-        // TODO: SwingWorker에서 adminClient.listMovies(adminToken) 호출 후 movieCombo 구성
-    }
+    private void loadShowtimesForCurrentSelection(Long targetScreeningId) {
+        MovieFilterOption selectedMovie = (MovieFilterOption) movieCombo.getSelectedItem();
+        if (selectedMovie == null) {
+            updatingCombos = true;
+            try {
+                showtimeCombo.removeAllItems();
+                showtimeCombo.addItem(ShowtimeOption.empty());
+                showtimeCombo.setEnabled(false);
+            } finally {
+                updatingCombos = false;
+            }
+            setNoShowtimesState("등록된 영화가 없습니다.");
+            return;
+        }
 
-    /** 추후 백엔드 특정 회차의 예매/좌석 현황 조회 API 연결 진입점 */
-    private ShowtimeStatusApiPayload loadShowtimeStatusFromApi(long showtimeId) {
-        // TODO: SwingWorker에서 adminClient.getShowtimeReservationStatus(adminToken, showtimeId) 호출
-        return null;
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            clearStatus();
+            return;
+        }
+
+        final long reqSeq = filterLoadSeq.incrementAndGet();
+        final LocalDate queryDate = selectedDate;
+        final long queryMovieId = selectedMovie.movieId;
+        final String queryMovieTitle = selectedMovie.title;
+
+        new SwingWorker<ScreeningResult, Void>() {
+            @Override
+            protected ScreeningResult doInBackground() {
+                return adminClient.listScreenings(token, queryDate);
+            }
+
+            @Override
+            protected void done() {
+                if (reqSeq != filterLoadSeq.get()) {
+                    return;
+                }
+
+                ScreeningResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = ScreeningResult.failure("SERVER_ERROR");
+                } catch (ExecutionException e) {
+                    result = ScreeningResult.failure("SERVER_ERROR");
+                }
+
+                if (!result.success()) {
+                    handleScreeningListError(result.errorCode());
+                    return;
+                }
+
+                List<ShowtimeOption> matched = new ArrayList<>();
+                for (ScreeningCard card : result.cards()) {
+                    if (card.movieId() == queryMovieId) {
+                        matched.add(new ShowtimeOption(card));
+                    }
+                }
+
+                ShowtimeOption prevShowtime = (ShowtimeOption) showtimeCombo.getSelectedItem();
+                Long desiredScreeningId = targetScreeningId != null
+                        ? targetScreeningId
+                        : (prevShowtime != null && !prevShowtime.emptyPlaceholder ? prevShowtime.screeningId : null);
+
+                updatingCombos = true;
+                try {
+                    showtimeCombo.removeAllItems();
+                    if (matched.isEmpty()) {
+                        showtimeCombo.addItem(ShowtimeOption.empty());
+                        showtimeCombo.setEnabled(false);
+                    } else {
+                        for (ShowtimeOption opt : matched) {
+                            showtimeCombo.addItem(opt);
+                        }
+                        showtimeCombo.setEnabled(true);
+                        if (desiredScreeningId != null) {
+                            for (int i = 0; i < showtimeCombo.getItemCount(); i++) {
+                                if (showtimeCombo.getItemAt(i).screeningId == desiredScreeningId) {
+                                    showtimeCombo.setSelectedIndex(i);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    updatingCombos = false;
+                }
+
+                if (matched.isEmpty()) {
+                    statusLoadSeq.incrementAndGet();
+                    setNoShowtimesState(
+                            queryMovieTitle + " · " + queryDate + " · 해당 날짜에 표시할 회차가 없습니다."
+                    );
+                } else {
+                    refreshStatusDisplay();
+                }
+            }
+        }.execute();
     }
 
     private JPanel createTopHeaderAndTabs() {
@@ -383,6 +452,8 @@ public final class AdminReservationStatus extends JPanel {
 
         if (!active) {
             tab.addActionListener(e -> onSelectTab.accept(targetKey));
+        } else {
+            tab.addActionListener(e -> loadMoviesAndShowtimes());
         }
         return tab;
     }
@@ -450,7 +521,7 @@ public final class AdminReservationStatus extends JPanel {
         movieCombo.setPreferredSize(new Dimension(140, 36));
         movieCombo.addActionListener(e -> {
             if (!updatingCombos) {
-                rebuildShowtimeCombo();
+                loadShowtimesForCurrentSelection(null);
             }
         });
         card.add(wrapLabeledControl("영화", movieCombo), gbc);
@@ -473,17 +544,23 @@ public final class AdminReservationStatus extends JPanel {
         dateField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
-                applyDateInput(false);
+                if (!updatingCombos) {
+                    applyDateInput(false);
+                }
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
-                applyDateInput(false);
+                if (!updatingCombos) {
+                    applyDateInput(false);
+                }
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
-                applyDateInput(false);
+                if (!updatingCombos) {
+                    applyDateInput(false);
+                }
             }
         });
         card.add(wrapLabeledControl("관람일", dateField), gbc);
@@ -512,7 +589,7 @@ public final class AdminReservationStatus extends JPanel {
             LocalDate parsed = LocalDate.parse(raw);
             if (!parsed.equals(selectedDate)) {
                 selectedDate = parsed;
-                rebuildShowtimeCombo();
+                loadShowtimesForCurrentSelection(null);
             }
         } catch (DateTimeParseException ex) {
             if (showAlertOnInvalid) {
@@ -522,27 +599,14 @@ public final class AdminReservationStatus extends JPanel {
                         "입력 오류",
                         JOptionPane.WARNING_MESSAGE
                 );
-                dateField.setText(selectedDate.toString());
-            }
-        }
-    }
-
-    private void rebuildShowtimeCombo() {
-        updatingCombos = true;
-        try {
-            showtimeCombo.removeAllItems();
-            MovieFilterOption selectedMovie = (MovieFilterOption) movieCombo.getSelectedItem();
-            if (selectedMovie != null) {
-                for (ShowtimeOption st : allShowtimes) {
-                    if (st.movieId == selectedMovie.movieId && st.date.equals(selectedDate)) {
-                        showtimeCombo.addItem(st);
-                    }
+                updatingCombos = true;
+                try {
+                    dateField.setText(selectedDate.toString());
+                } finally {
+                    updatingCombos = false;
                 }
             }
-        } finally {
-            updatingCombos = false;
         }
-        refreshStatusDisplay();
     }
 
     private JPanel createStatusDetailCard() {
@@ -618,7 +682,7 @@ public final class AdminReservationStatus extends JPanel {
         seatInner.add(seatGridPanel);
         seatInner.add(Box.createVerticalStrut(16));
 
-        // 하단 범례 (선택 가능 / 예매 확정 / 시연 점유)
+        // 하단 범례 (선택 가능 / 예매 확정 / 임시 확보)
         JPanel legendRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 16, 0));
         legendRow.setOpaque(false);
         legendRow.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -669,46 +733,175 @@ public final class AdminReservationStatus extends JPanel {
         return item;
     }
 
+    private void setNoShowtimesState(String subtitleMessage) {
+        showtimeSubtitleLabel.setText(subtitleMessage);
+        confirmedCountValue.setText("0명");
+        totalSeatsValue.setText(DEFAULT_TOTAL_SEATS + "석");
+        remainingSeatsValue.setText(DEFAULT_TOTAL_SEATS + "석");
+        adultCountValue.setText("0명");
+        youthCountValue.setText("0명");
+        seniorCountValue.setText("0명");
+        specialCountValue.setText("0명");
+        demoLegendLabel.setText("임시 확보 (0석)");
+        rebuildSeatGrid(Collections.emptySet(), Collections.emptySet());
+    }
+
     private void refreshStatusDisplay() {
         ShowtimeOption current = (ShowtimeOption) showtimeCombo.getSelectedItem();
-        MovieFilterOption selectedMovie = (MovieFilterOption) movieCombo.getSelectedItem();
-
-        if (current == null) {
+        if (current == null || current.emptyPlaceholder) {
+            MovieFilterOption selectedMovie = (MovieFilterOption) movieCombo.getSelectedItem();
             String movieName = selectedMovie != null ? selectedMovie.title : "선택된 영화 없음";
-            showtimeSubtitleLabel.setText(movieName + " · " + selectedDate + " · 등록된 회차가 없습니다.");
-            confirmedCountValue.setText("0명");
-            totalSeatsValue.setText(TOTAL_SEATS + "석");
-            remainingSeatsValue.setText(TOTAL_SEATS + "석");
-            adultCountValue.setText("0명");
-            youthCountValue.setText("0명");
-            seniorCountValue.setText("0명");
-            specialCountValue.setText("0명");
-            demoLegendLabel.setText("시연 점유 (0석)");
-            rebuildSeatGrid(Collections.emptySet(), Collections.emptySet());
+            setNoShowtimesState(movieName + " · " + selectedDate + " · 해당 날짜에 표시할 회차가 없습니다.");
             return;
         }
 
-        if (!USE_MOCK_DATA) {
-            loadShowtimeStatusFromApi(current.showtimeId);
+        String token = adminTokenSupplier.get();
+        if (token == null || token.isBlank()) {
+            clearStatus();
+            return;
         }
 
+        final long reqSeq = statusLoadSeq.incrementAndGet();
+        final long targetScreeningId = current.screeningId;
+
         showtimeSubtitleLabel.setText(
-                current.movieTitle + " · " + current.date + " · "
-                        + current.startTime.format(TIME_FMT) + " ~ " + current.formatEndTimeText()
-                        + " · " + current.auditorium
+                current.movieTitle + " · " + current.date + " · " + current.timeRangeText + " · " + current.auditorium + " (조회 중...)"
         );
 
-        confirmedCountValue.setText(current.getConfirmedCount() + "명");
-        totalSeatsValue.setText(TOTAL_SEATS + "석");
-        remainingSeatsValue.setText(current.getRemainingSeats() + "석");
+        new SwingWorker<ScreeningStatusResult, Void>() {
+            @Override
+            protected ScreeningStatusResult doInBackground() {
+                return adminClient.getScreeningBookingStatus(token, targetScreeningId);
+            }
 
-        adultCountValue.setText(current.adultCount + "명");
-        youthCountValue.setText(current.youthCount + "명");
-        seniorCountValue.setText(current.seniorCount + "명");
-        specialCountValue.setText(current.specialCount + "명");
+            @Override
+            protected void done() {
+                if (reqSeq != statusLoadSeq.get()) {
+                    return;
+                }
 
-        demoLegendLabel.setText("시연 점유 (" + current.demoHeldSeats.size() + "석)");
-        rebuildSeatGrid(current.bookedSeats, current.demoHeldSeats);
+                // 명세서: 완료 시에도 여전히 같은 회차가 선택되어 있는지 확인
+                ShowtimeOption stillSelected = (ShowtimeOption) showtimeCombo.getSelectedItem();
+                if (stillSelected == null || stillSelected.emptyPlaceholder || stillSelected.screeningId != targetScreeningId) {
+                    return;
+                }
+
+                ScreeningStatusResult result;
+                try {
+                    result = get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    result = ScreeningStatusResult.failure("SERVER_ERROR");
+                } catch (ExecutionException e) {
+                    result = ScreeningStatusResult.failure("SERVER_ERROR");
+                }
+
+                if (!result.success()) {
+                    // 오류 시 이전 회차의 좌석을 표시하지 않고 초기화 후 오류 안내
+                    setNoShowtimesState("회차 예매 현황을 불러오지 못했습니다.");
+                    handleStatusError(result.errorCode());
+                    return;
+                }
+
+                applyStatusToUI(result.status());
+            }
+        }.execute();
+    }
+
+    private void applyStatusToUI(Status status) {
+    	String endText = status.end().toLocalDate().isAfter(status.start().toLocalDate())
+                ? status.end().toLocalDate() + " " + status.end().toLocalTime().format(TIME_FMT)
+                : status.end().toLocalTime().format(TIME_FMT);
+
+        showtimeSubtitleLabel.setText(
+                status.title() + " · " + status.start().toLocalDate() + " · "
+                        + status.start().toLocalTime().format(TIME_FMT) + " ~ " + endText
+                        + " · " + status.hall()
+        );
+
+        AudienceCounts confirmed = status.confirmed();
+        confirmedCountValue.setText(confirmed.total() + "명");
+        totalSeatsValue.setText(status.totalSeats() + "석");
+        remainingSeatsValue.setText(status.remaining() + "석");
+
+        adultCountValue.setText(confirmed.general() + "명");
+        youthCountValue.setText(confirmed.youth() + "명");
+        seniorCountValue.setText(confirmed.senior() + "명");
+        specialCountValue.setText(confirmed.preferential() + "명");
+
+        Set<String> bookedSeats = new HashSet<>();
+        Set<String> heldSeats = new HashSet<>();
+        for (SeatInfo seat : status.seats()) {
+            if (seat.status() == SeatStatus.CONFIRMED) {
+                bookedSeats.add(seat.seatName());
+            } else if (seat.status() == SeatStatus.HELD) {
+                heldSeats.add(seat.seatName());
+            }
+        }
+
+        demoLegendLabel.setText("임시 확보 (" + heldSeats.size() + "석)");
+        rebuildSeatGrid(bookedSeats, heldSeats);
+    }
+
+    private void handleMovieListError(AdminMovieErrorCode errorCode) {
+        if (errorCode == AdminMovieErrorCode.SESSION_EXPIRED) {
+            clearStatus();
+            JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if (errorCode == AdminMovieErrorCode.ACCESS_DENIED) {
+            clearStatus();
+            JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        setNoShowtimesState("영화 목록을 불러오지 못했습니다.");
+        JOptionPane.showMessageDialog(this, "영화 목록을 불러오지 못했습니다. 상단 '예매 현황' 탭을 눌러 다시 시도해 주세요.", "조회 오류", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void handleScreeningListError(String errorCode) {
+        if ("SESSION_EXPIRED".equals(errorCode)) {
+            clearStatus();
+            JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if ("ACCESS_DENIED".equals(errorCode)) {
+            clearStatus();
+            JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        setNoShowtimesState("회차 목록을 불러오지 못했습니다.");
+        JOptionPane.showMessageDialog(this, "선택한 날짜의 회차 목록을 불러오지 못했습니다. 날짜를 다시 확인하거나 탭을 눌러 재조회해 주세요.", "조회 오류", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void handleStatusError(String errorCode) {
+        if ("SESSION_EXPIRED".equals(errorCode)) {
+            clearStatus();
+            JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if ("ACCESS_DENIED".equals(errorCode)) {
+            clearStatus();
+            JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
+            onSessionInvalid.run();
+            return;
+        }
+        if ("SCREENING_NOT_FOUND".equals(errorCode)) {
+            JOptionPane.showMessageDialog(this, "선택한 회차가 편성에서 제외되었거나 존재하지 않습니다. 해당 날짜의 회차 목록을 다시 불러옵니다.", "회차 없음", JOptionPane.WARNING_MESSAGE);
+            loadShowtimesForCurrentSelection(null);
+            return;
+        }
+        String msg = switch (errorCode != null ? errorCode : "") {
+            case "INVALID_INPUT" -> "올바르지 않은 회차 번호입니다.";
+            case "NETWORK_ERROR" -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 회차를 다시 선택해 주세요.";
+            case "REQUEST_TIMEOUT" -> "서버 응답 대기 시간이 초과되었습니다. 회차를 다시 선택해 재조회해 주세요.";
+            default -> "회차별 예매 현황을 불러오지 못했습니다. 회차를 다시 선택해 재조회해 주세요.";
+        };
+        JOptionPane.showMessageDialog(this, msg, "조회 오류", JOptionPane.WARNING_MESSAGE);
     }
 
     private void rebuildSeatGrid(Set<String> bookedSeats, Set<String> demoHeldSeats) {
@@ -746,7 +939,7 @@ public final class AdminReservationStatus extends JPanel {
         seatGridPanel.repaint();
     }
 
-    /** 선택 가능 / 예매 확정 / 대각선 빗금 시연 점유 좌석을 렌더링하는 커스텀 타일 */
+    /** 선택 가능 / 예매 확정 / 대각선 빗금 임시 확보 좌석을 렌더링하는 커스텀 타일 */
     private static final class SeatTileComponent extends JPanel {
         private final String label;
         private final SeatState state;
