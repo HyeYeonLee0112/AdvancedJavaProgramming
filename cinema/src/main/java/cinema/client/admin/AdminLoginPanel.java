@@ -5,8 +5,11 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagLayout;
+
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -18,14 +21,17 @@ import javax.swing.JPasswordField;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.UIManager;
+import javax.swing.SwingWorker;
 
+import cinema.client.transport.AuthClient;
+import cinema.dto.auth.AuthErrorCode;
+import cinema.dto.auth.LoginRequest;
+import cinema.dto.auth.LoginResult;
 import cinema.client.UI;
 
 public final class AdminLoginPanel extends JPanel {
-    private static final String ADMIN_ID = "admin";
-    private static final String ADMIN_PW = "CinemaAdmin#16";
-
-    private final Runnable onAdminLoginSuccess;
+    private final AuthClient authClient;
+    private final Consumer<LoginResult> onAdminLoginSuccess;
     private final Runnable onBackToHome;
 
     private final JTextField adminIdField = new JTextField(26);
@@ -35,8 +41,13 @@ public final class AdminLoginPanel extends JPanel {
     private final JButton backButton = new JButton("예매 화면으로");
     private final JTextArea message = new JTextArea(2, 26);
 
-    public AdminLoginPanel(Runnable onAdminLoginSuccess, Runnable onBackToHome) {
+    public AdminLoginPanel(
+            AuthClient authClient,
+            Consumer<LoginResult> onAdminLoginSuccess,
+            Runnable onBackToHome
+    ) {
         super(new GridBagLayout());
+        this.authClient = Objects.requireNonNull(authClient, "authClient");
         this.onAdminLoginSuccess = Objects.requireNonNull(onAdminLoginSuccess, "onAdminLoginSuccess");
         this.onBackToHome = Objects.requireNonNull(onBackToHome, "onBackToHome");
 
@@ -62,7 +73,7 @@ public final class AdminLoginPanel extends JPanel {
         form.add(title);
         form.add(Box.createVerticalStrut(24));
 
-        UI.addField(form, "관리자 아이디", adminIdField);
+        UI.addField(form, "관리자 이메일", adminIdField);
         UI.addField(form, "비밀번호", passwordField);
 
         form.add(Box.createVerticalStrut(6));
@@ -103,9 +114,13 @@ public final class AdminLoginPanel extends JPanel {
     }
 
     private void submit() {
-        String id = adminIdField.getText().strip();
-        if (id.isEmpty()) {
-            message.setText("관리자 아이디를 입력해 주세요.");
+        if (!loginButton.isEnabled()) {
+            return;
+        }
+
+        String email = adminIdField.getText().strip();
+        if (email.isEmpty()) {
+            message.setText("관리자 이메일을 입력해 주세요.");
             adminIdField.requestFocusInWindow();
             return;
         }
@@ -117,15 +132,57 @@ public final class AdminLoginPanel extends JPanel {
             return;
         }
 
-        String pw = new String(pwChars);
+        LoginRequest request = new LoginRequest(email, new String(pwChars));
         Arrays.fill(pwChars, '\0');
+        setBusy(true);
+        message.setText("관리자 로그인 중이에요.");
 
-        if (ADMIN_ID.equals(id) && ADMIN_PW.equals(pw)) {
+        new SwingWorker<LoginResult, Void>() {
+            @Override
+            protected LoginResult doInBackground() {
+                return authClient.loginAdmin(request);
+            }
+
+            @Override
+            protected void done() {
+                setBusy(false);
+                try {
+                    handleLoginResult(get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    message.setText("로그인 요청이 중단됐어요.");
+                } catch (ExecutionException e) {
+                    message.setText("로그인 요청을 처리할 수 없어요.");
+                }
+            }
+        }.execute();
+    }
+
+    private void handleLoginResult(LoginResult result) {
+        if (result.success()) {
             resetForm();
-            onAdminLoginSuccess.run();
-        } else {
-            message.setText("관리자 아이디 또는 비밀번호가 일치하지 않습니다.");
+            onAdminLoginSuccess.accept(result);
+            return;
+        }
+
+        message.setText(switch (result.errorCode()) {
+            case ACCESS_DENIED -> "관리자 권한이 없는 계정이에요.";
+            case INVALID_CREDENTIALS -> "이메일 또는 비밀번호를 확인해 주세요.";
+            case INVALID_INPUT -> "이메일 형식과 비밀번호 길이(12~128자)를 확인해 주세요.";
+            case NETWORK_ERROR -> "서버에 연결할 수 없어요.";
+            case REQUEST_TIMEOUT -> "서버 응답이 늦어지고 있어요.";
+            case SERVER_ERROR -> "서버에서 관리자 로그인을 처리하지 못했어요.";
+            case null, default -> "관리자 로그인에 실패했어요.";
+        });
+        if (result.errorCode() == AuthErrorCode.INVALID_CREDENTIALS) {
             passwordField.requestFocusInWindow();
         }
+    }
+
+    private void setBusy(boolean busy) {
+        loginButton.setEnabled(!busy);
+        backButton.setEnabled(!busy);
+        adminIdField.setEditable(!busy);
+        passwordField.setEditable(!busy);
     }
 }

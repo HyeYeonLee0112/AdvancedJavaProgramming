@@ -58,6 +58,11 @@ public class QuickBookingPanel extends JPanel {
     private final Map<Long, JToggleButton> showtimeButtonMap =
             new HashMap<>();
     private JPanel selectionPanel;
+    
+    private JComboBox<String> timeComboBox;
+    private final List<LocalDate> availableDates = new ArrayList<>();
+    private final List<JToggleButton> dateButtons = new ArrayList<>();
+    private Long filterMovieId = null;
 
     public QuickBookingPanel(
             MovieClient movieClient,
@@ -180,19 +185,24 @@ public class QuickBookingPanel extends JPanel {
         dateButtonPanel.setOpaque(false);
 
         LocalDate today = LocalDate.now(CINEMA_ZONE);
+        availableDates.clear();
+        dateButtons.clear();
 
         for (int i = 0; i < 3; i++) {
             LocalDate date = today.plusDays(i);
+            availableDates.add(date);
 
             String text = date.format(DATE_FORMAT);
 
             JToggleButton button = createFilterButton(text);
             button.setSelected(i == 0);
-            
+
             dateGroup.add(button);
             dateButtonPanel.add(button);
+            dateButtons.add(button);
 
             button.addActionListener(e -> {
+                filterMovieId = null; // 직접 날짜 버튼 클릭 시 전체 영화 기준으로 전환
                 loadShowtimes(date);
             });
         }
@@ -225,7 +235,7 @@ public class QuickBookingPanel extends JPanel {
                 TimeBand.LATE
         };
 
-        JComboBox<String> timeComboBox = new JComboBox<>(names);
+        timeComboBox = new JComboBox<>(names);
 
         timeComboBox.setFont(new Font(UI.FONT, Font.PLAIN, 12));
         timeComboBox.setPreferredSize(new Dimension(105, 34));
@@ -445,7 +455,8 @@ public class QuickBookingPanel extends JPanel {
         showtimeButtonMap.clear();
         List<ShowtimeSummary> filtered = new ArrayList<>();
         for (ShowtimeSummary showtime : showtimes) {
-            if (matchesTimeBand(showtime)) {
+            boolean movieMatches = (filterMovieId == null || showtime.movieId() == filterMovieId);
+            if (movieMatches && matchesTimeBand(showtime)) {
                 filtered.add(showtime);
             }
         }
@@ -862,5 +873,31 @@ public class QuickBookingPanel extends JPanel {
 
     public MovieSummary getSelectedMovie() {
         return selectedShowtime == null ? null : movieMap.get(selectedShowtime.movieId());
+    }
+    
+    public void applyQuickFilter(MovieSummary movie, LocalDate date, TimeBand timeBand) {
+        this.filterMovieId = (movie != null) ? movie.movieId() : null;
+        this.selectedTimeBand = (timeBand != null) ? timeBand : TimeBand.ALL;
+
+        if (timeComboBox != null) {
+            int bandIndex = switch (this.selectedTimeBand) {
+                case ALL -> 0;
+                case MORNING -> 1;
+                case AFTERNOON -> 2;
+                case EVENING -> 3;
+                case LATE -> 4;
+            };
+            timeComboBox.setSelectedIndex(bandIndex);
+        }
+
+        LocalDate targetDate = (date != null) ? date : LocalDate.now(CINEMA_ZONE);
+        for (int i = 0; i < availableDates.size(); i++) {
+            if (availableDates.get(i).equals(targetDate)) {
+                dateButtons.get(i).setSelected(true);
+                break;
+            }
+        }
+
+        loadShowtimes(targetDate);
     }
 }

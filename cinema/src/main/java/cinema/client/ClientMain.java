@@ -3,7 +3,7 @@ package cinema.client;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
-import javax.swing.SwingWorker;
+import java.util.List;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -11,15 +11,13 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagLayout;
-import java.util.List;
 
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
-
-import com.formdev.flatlaf.FlatLightLaf;
+import javax.swing.SwingWorker;
 
 import cinema.client.auth.AuthPanel;
 import cinema.client.auth.NavBarPanel;
@@ -29,6 +27,7 @@ import cinema.client.admin.AdminLoginPanel;
 import cinema.client.booking.*;
 import cinema.client.booking.SeatPanel.SeatSelectionResult;
 import cinema.client.transport.*;
+import cinema.client.admin.*;
 
 import cinema.dto.booking.AudienceCounts;
 import cinema.dto.booking.ReleaseSeatHoldRequest;
@@ -39,6 +38,8 @@ import cinema.dto.movie.MovieDetailResult;
 import cinema.dto.movie.MovieListResult;
 import cinema.dto.movie.MovieSummary;
 import cinema.dto.movie.ShowtimeSummary;
+
+import com.formdev.flatlaf.FlatLightLaf;
 
 public class ClientMain extends JFrame {
     private static CardLayout cardLayout;
@@ -62,6 +63,7 @@ public class ClientMain extends JFrame {
 
         final boolean[] isLoggedIn = {false};
         final String[] sessionToken = {null};
+        final String[] adminToken = {null};
         final String[] pendingPageAfterLogin = {null};
 
         final SeatSelectionResult[] pendingPaymentSelection = {null};
@@ -69,8 +71,14 @@ public class ClientMain extends JFrame {
         final SeatPanel[] seatPanelHolder = new SeatPanel[1];
         final BookingConfirmPanel[] confirmPanelHolder = new BookingConfirmPanel[1];
         final Long[] activeHoldId = {null};
-
+        
         BookingClient bookingClient = new SocketBookingClient();
+        final BookingHistoryPanel[] historyPanelHolder = new BookingHistoryPanel[1];
+        final AuthPanel[] authPanelHolder = new AuthPanel[1];
+        final AdminManageMovies[] adminManageMoviesHolder = new AdminManageMovies[1];
+        final AdminScreeningSchedule[] adminScreeningScheduleHolder = new AdminScreeningSchedule[1];
+        final AdminReservationStatus[] adminReservationStatusHolder = new AdminReservationStatus[1];
+        final AdminStatistics[] adminStatisticsHolder = new AdminStatistics[1];
 
         Runnable releaseActiveHold = () -> {
             Long holdToRelease = activeHoldId[0];
@@ -105,21 +113,44 @@ public class ClientMain extends JFrame {
                         }
                     }
 
-                    if ("AUTH".equals(page)) {
+                    if ("AUTH".equals(page) || "SIGN_UP".equals(page)) {
                         pendingPageAfterLogin[0] = null;
                         pendingPaymentSelection[0] = null;
+                        if (authPanelHolder[0] != null) {
+                            if ("SIGN_UP".equals(page)) {
+                                authPanelHolder[0].showSignUp();
+                            } else {
+                                authPanelHolder[0].showLogin();
+                            }
+                        }
                     }
 
-                    if ("HISTORY".equals(page) && !isLoggedIn[0]) {
-                        pendingPageAfterLogin[0] = "HISTORY";
-                        JOptionPane.showMessageDialog(frame, "예매 내역을 조회하려면 먼저 로그인해 주세요.");
-                        showPage("AUTH");
+                    if ("HISTORY".equals(page)) {
+                        if (!isLoggedIn[0]) {
+                            pendingPageAfterLogin[0] = "HISTORY";
+                            JOptionPane.showMessageDialog(frame, "예매 내역을 조회하려면 먼저 로그인해 주세요.");
+                            showPage("AUTH");
+                            return;
+                        }
+                        showPage("HISTORY");
+                        if (historyPanelHolder[0] != null) {
+                            historyPanelHolder[0].loadMyBookings();
+                        }
+                        return;
+                    }
+
+                    if ("ADMIN_AUTH".equals(page)) {
+                        if (adminToken[0] != null && !adminToken[0].isBlank()) {
+                            showPage("ADMIN_HOME");
+                        } else {
+                            showPage("ADMIN_AUTH");
+                        }
                         return;
                     }
                     showPage(page);
                 },
                 () -> {
-                	if (paymentPanelHolder[0] != null) {
+                    if (paymentPanelHolder[0] != null) {
                         paymentPanelHolder[0].stopTimer();
                     }
                     releaseActiveHold.run();
@@ -127,6 +158,9 @@ public class ClientMain extends JFrame {
                     sessionToken[0] = null;
                     pendingPaymentSelection[0] = null;
                     pendingPageAfterLogin[0] = null;
+                    if (historyPanelHolder[0] != null) {
+                        historyPanelHolder[0].clearBookings();
+                    }
                     navBarPanel.setLoggedInUser(null);
                     JOptionPane.showMessageDialog(frame, "로그아웃됐어요.");
 
@@ -147,6 +181,35 @@ public class ClientMain extends JFrame {
         // client 객체 생성
         AuthClient authClient = new SocketAuthClient();
         MovieClient movieClient = new SocketMovieClient();
+        AdminClient adminClient = new SocketAdminClient();
+        
+        Runnable logoutAdmin = () -> {
+            String tokenToLogout = adminToken[0];
+            adminToken[0] = null;
+            if (adminManageMoviesHolder[0] != null) {
+                adminManageMoviesHolder[0].clearMovies();
+            }
+            if (adminScreeningScheduleHolder[0] != null) {
+                adminScreeningScheduleHolder[0].clearSchedules();
+            }
+            if (adminReservationStatusHolder[0] != null) {
+                adminReservationStatusHolder[0].clearStatus();
+            }
+            if (adminStatisticsHolder[0] != null) {
+                adminStatisticsHolder[0].clearStatistics();
+            }
+            if (tokenToLogout != null) {
+                new SwingWorker<Void, Void>() {
+                    @Override
+                    protected Void doInBackground() {
+                        authClient.logout(tokenToLogout);
+                        return null;
+                    }
+                }.execute();
+            }
+            JOptionPane.showMessageDialog(frame, "관리자 로그아웃됐어요.");
+            showPage("HOME");
+        };
 
         // 영화 목록 API 호출
         MovieListResult movieListResult = movieClient.listMovies();
@@ -248,8 +311,8 @@ public class ClientMain extends JFrame {
                 }
             }.execute();
         };
-
-        AuthPanel authPanel = new AuthPanel(authClient, result -> {
+        
+        AuthPanel authPanel = authPanelHolder[0] = new AuthPanel(authClient, result -> {
             isLoggedIn[0] = true;
             sessionToken[0] = result.sessionToken();
             navBarPanel.setLoggedInUser(result.displayName());
@@ -263,6 +326,12 @@ public class ClientMain extends JFrame {
                 pendingPaymentSelection[0] = null;
                 showPage("CONFIRM");
                 holdSeatsAndProceed.accept(pending);
+            } else if ("HISTORY".equals(pendingPageAfterLogin[0])) {
+                pendingPageAfterLogin[0] = null;
+                showPage("HISTORY");
+                if (historyPanelHolder[0] != null) {
+                    historyPanelHolder[0].loadMyBookings();
+                }
             } else if (pendingPageAfterLogin[0] != null) {
                 String target = pendingPageAfterLogin[0];
                 pendingPageAfterLogin[0] = null;
@@ -272,15 +341,25 @@ public class ClientMain extends JFrame {
             }
         });
 
-        // 예매 내용 확인 창
+        // 예매 내역 창
         BookingHistoryPanel bookingHistoryPanel = new BookingHistoryPanel(
-                (showtimeId, canceledSeats) -> seatPanelHolder[0].releaseBookedSeats(showtimeId, canceledSeats)
+                bookingClient,
+                () -> sessionToken[0],
+                () -> {
+                    isLoggedIn[0] = false;
+                    sessionToken[0] = null;
+                    navBarPanel.setLoggedInUser(null);
+                    pendingPageAfterLogin[0] = "HISTORY";
+                    showPage("AUTH");
+                }
         );
+        historyPanelHolder[0] = bookingHistoryPanel;
         contentPanel.add(bookingHistoryPanel, "HISTORY");
 
         BookingCompletePanel bookingCompletePanel = new BookingCompletePanel(
                 () -> {
                     showPage("HISTORY");
+                    bookingHistoryPanel.loadMyBookings();
                 },
                 () -> {
                     showPage("MOVIES");
@@ -301,7 +380,6 @@ public class ClientMain extends JFrame {
                         );
                     }
                     activeHoldId[0] = null;
-                    bookingHistoryPanel.addBooking(paymentResult);
                     bookingCompletePanel.setCompleteData(paymentResult);
                     showPage("COMPLETE");
                 },
@@ -393,27 +471,7 @@ public class ClientMain extends JFrame {
                     }
                 }
         );
-
-        // 3. HomePanel 콜백 수정
-        HomePanel homePanel = new HomePanel(
-                movies,
-                movieSummary -> {
-                    MovieDetailResult result = movieClient.getMovie(movieSummary.movieId());
-                    return result.success() ? result.movie() : null;
-                },
-                selectedMovie -> {
-                	singleMovieBookingPanel.selectMovie(selectedMovie);
-                    showPage("MOVIE_SHOWTIME");
-                },
-                () -> {
-                    showPage("MOVIES");
-                }
-        );
-
-        // 4. CardLayout에 등록
-        contentPanel.add(singleMovieBookingPanel, "MOVIE_SHOWTIME");
         
-//        BookingPanel bookingPanel = new BookingPanel(movieClient, today, openSeats)
         final QuickBookingPanel[] quickPanelHolder = new QuickBookingPanel[1];
         quickPanelHolder[0] = new QuickBookingPanel(
                 movieClient,
@@ -427,26 +485,126 @@ public class ClientMain extends JFrame {
                 }
         );
         QuickBookingPanel quickBookingPanel = quickPanelHolder[0];
+
+        // 3. HomePanel 콜백 수정
+        HomePanel homePanel = new HomePanel(
+                movies,
+                movieSummary -> {
+                    MovieDetailResult result = movieClient.getMovie(movieSummary.movieId());
+                    return result.success() ? result.movie() : null;
+                },
+                selectedMovie -> {
+                    singleMovieBookingPanel.selectMovie(selectedMovie);
+                    showPage("MOVIE_SHOWTIME");
+                },
+                (chosenMovie, chosenDate, chosenTimeBand) -> {
+                    quickPanelHolder[0].applyQuickFilter(chosenMovie, chosenDate, chosenTimeBand);
+                    showPage("BOOKING");
+                },
+                () -> {
+                    showPage("MOVIES");
+                }
+        );
+
+        // 4. CardLayout에 등록
+        contentPanel.add(singleMovieBookingPanel, "MOVIE_SHOWTIME");
         
         contentPanel.add(quickBookingPanel, "BOOKING");
         contentPanel.add(bookingConfirmPanel, "CONFIRM");
         contentPanel.add(seatPanel, "SEAT");
         AdminLoginPanel adminLoginPanel = new AdminLoginPanel(
-                () -> {
+                authClient,
+                result -> {
+                    adminToken[0] = result.sessionToken();
                     showPage("ADMIN_HOME");
+                    if (adminManageMoviesHolder[0] != null) { adminManageMoviesHolder[0].loadMovies(); }
+                    if (adminManageMoviesHolder[0] != null) {
+                        adminManageMoviesHolder[0].loadMovies();
+                    }
                 },
                 () -> {
                     showPage("HOME");
                 }
         );
 
+        Consumer<String> switchAdminTab = targetTab -> {
+            showPage(targetTab);
+            if ("ADMIN_HOME".equals(targetTab) && adminManageMoviesHolder[0] != null) {
+                adminManageMoviesHolder[0].loadMovies();
+            } else if ("ADMIN_SCHEDULE".equals(targetTab) && adminScreeningScheduleHolder[0] != null) {
+                adminScreeningScheduleHolder[0].loadSchedules();
+            } else if ("ADMIN_STATUS".equals(targetTab) && adminReservationStatusHolder[0] != null) {
+                adminReservationStatusHolder[0].loadMoviesAndShowtimes();
+            }
+        };
+
+        Runnable onAdminSessionInvalid = () -> {
+            adminToken[0] = null;
+            if (adminManageMoviesHolder[0] != null) {
+                adminManageMoviesHolder[0].clearMovies();
+            }
+            if (adminScreeningScheduleHolder[0] != null) {
+                adminScreeningScheduleHolder[0].clearSchedules();
+            }
+            if (adminReservationStatusHolder[0] != null) {
+                adminReservationStatusHolder[0].clearStatus();
+            }
+            if (adminStatisticsHolder[0] != null) {
+                adminStatisticsHolder[0].clearStatistics();
+            }
+            showPage("ADMIN_AUTH");
+        };
+
+        AdminManageMovies adminManageMovies = new AdminManageMovies(
+                adminClient,
+                () -> adminToken[0],
+                switchAdminTab,
+                logoutAdmin,
+                onAdminSessionInvalid
+        );
+        adminManageMoviesHolder[0] = adminManageMovies;
+
+        AdminScreeningSchedule adminScreeningSchedule = new AdminScreeningSchedule(
+                adminClient,
+                () -> adminToken[0],
+                switchAdminTab,
+                selectedRef -> {
+                    showPage("ADMIN_STATUS");
+                    if (adminReservationStatusHolder[0] != null) {
+                        adminReservationStatusHolder[0].openFromSchedule(selectedRef);
+                    }
+                },
+                logoutAdmin,
+                onAdminSessionInvalid
+        );
+        adminScreeningScheduleHolder[0] = adminScreeningSchedule;
+
+        AdminReservationStatus adminReservationStatus = new AdminReservationStatus(
+                adminClient,
+                () -> adminToken[0],
+                switchAdminTab,
+                logoutAdmin,
+                onAdminSessionInvalid
+        );
+        adminReservationStatusHolder[0] = adminReservationStatus;
+
+        AdminStatistics adminStatistics = new AdminStatistics(
+                adminClient,
+                () -> adminToken[0],
+                switchAdminTab,
+                logoutAdmin,
+                onAdminSessionInvalid
+        );
+        adminStatisticsHolder[0] = adminStatistics;
+
         contentPanel.add(adminLoginPanel, "ADMIN_AUTH");
-        contentPanel.add(createPlaceholderPanel("관리자 화면 (추후 구현)"), "ADMIN_HOME");
+        contentPanel.add(adminManageMovies, "ADMIN_HOME");
+        contentPanel.add(adminScreeningSchedule, "ADMIN_SCHEDULE");
+        contentPanel.add(adminReservationStatus, "ADMIN_STATUS");
+        contentPanel.add(adminStatistics, "ADMIN_STATS");
         contentPanel.add(homePanel, "HOME");
         contentPanel.add(authPanel, "AUTH");
         contentPanel.add(moviePanel, "MOVIES");
-//        contentPanel.add(bookingPanel, "BOOKING");
-//        contentPanel.add(createPlaceholderPanel("예매 화면"), "BOOKING");
 
         rootPanel.add(contentPanel, BorderLayout.CENTER);
 
@@ -462,7 +620,8 @@ public class ClientMain extends JFrame {
 
     public static void showPage(String pageKey) {
         currentPageKey = pageKey;
-        cardLayout.show(contentPanel, pageKey);
+        String cardKey = "SIGN_UP".equals(pageKey) ? "AUTH" : pageKey;
+        cardLayout.show(contentPanel, cardKey);
         navBarPanel.setActivePage(pageKey);
     }
 

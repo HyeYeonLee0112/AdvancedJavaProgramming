@@ -10,6 +10,9 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.Image;
+
+import java.net.URL;
 
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
@@ -49,7 +52,7 @@ public final class LoginPanel extends JPanel {
 
     // 로그인 폼을 만들고 버튼과 Enter 키에 어떤 동작을 할지 연결합니다.
     LoginPanel(AuthClient authClient, AuthPanel screens) {
-        super(new BorderLayout(0, 20));
+    	super(new BorderLayout(0, 20));
         setPreferredSize(new Dimension(900, 650));
         setBorder(BorderFactory.createEmptyBorder(24, 60, 24, 60));
         
@@ -69,14 +72,21 @@ public final class LoginPanel extends JPanel {
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
         
         // 상영작 이미지
-        ImageIcon movieImage = new ImageIcon("sample.jpg");
-        JLabel imageLabel = new JLabel(movieImage);
+        JLabel imageLabel = new JLabel();
+        imageLabel.setHorizontalAlignment(JLabel.CENTER);
+        URL imageUrl = getClass().getResource("/movies/dune.jpg");
+        if (imageUrl != null) {
+            Image scaledImage = new ImageIcon(imageUrl).getImage()
+                    .getScaledInstance(230, 330, Image.SCALE_SMOOTH);
+            imageLabel.setIcon(new ImageIcon(scaledImage));
+        }
         leftPanel.add(imageLabel, BorderLayout.CENTER);
         
         String movieName = "듄"; // 임시
         JLabel currentMovieText = new JLabel("현재 상영작   " + movieName);
         currentMovieText.setForeground(Color.WHITE);
         currentMovieText.setHorizontalAlignment(JLabel.CENTER);
+        currentMovieText.setBorder(BorderFactory.createEmptyBorder(0, 0, 28, 0));
         leftPanel.add(currentMovieText, BorderLayout.SOUTH);
         
         // 우측 로그인 패널
@@ -87,7 +97,7 @@ public final class LoginPanel extends JPanel {
         // -> 로그인 패널 안에 정보 기입 칸들
         JPanel loginPanel = new JPanel();
         loginPanel.setLayout(new BoxLayout(loginPanel, BoxLayout.PAGE_AXIS));
-        loginPanel.setBackground(Color.WHITE);
+        loginPanel.setOpaque(false);
         
         // 입력칸
         UI.addField(loginPanel, "이메일", email);

@@ -13,6 +13,8 @@ import java.awt.GridBagConstraints;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 
+import java.net.URL;
+
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
 
@@ -52,7 +54,7 @@ public final class SignUpPanel extends JPanel {
     private final JTextArea message = new JTextArea(3, 26);
     
     SignUpPanel(AuthClient authClient, AuthPanel screens) {
-        super(new BorderLayout(0, 20));
+    	super(new BorderLayout(0, 20));
         setPreferredSize(new Dimension(900, 650));
         setBorder(BorderFactory.createEmptyBorder(24, 60, 24, 60));
         
@@ -71,16 +73,22 @@ public final class SignUpPanel extends JPanel {
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
         
         // 좌측 상영작 이미지
-        ImageIcon movieImage = new ImageIcon("sample.jpg");
-        JLabel imageLabel = new JLabel(movieImage);
+        JLabel imageLabel = new JLabel();
+        imageLabel.setHorizontalAlignment(JLabel.CENTER);
+        URL imageUrl = getClass().getResource("/movies/dune.jpg");
+        if (imageUrl != null) {
+            Image scaledImage = new ImageIcon(imageUrl).getImage()
+                    .getScaledInstance(230, 330, Image.SCALE_SMOOTH);
+            imageLabel.setIcon(new ImageIcon(scaledImage));
+        }
         leftPanel.add(imageLabel, BorderLayout.CENTER);
         
         String movieName = "듄"; // 임시
         JLabel currentMovieText = new JLabel("현재 상영작   " + movieName);
         currentMovieText.setForeground(Color.WHITE);
         currentMovieText.setHorizontalAlignment(JLabel.CENTER);
+        currentMovieText.setBorder(BorderFactory.createEmptyBorder(0, 0, 28, 0));
         leftPanel.add(currentMovieText, BorderLayout.SOUTH);
-        
         
         // 우측 회원가입 패널
         JPanel rightPanel = new JPanel(new GridBagLayout());
@@ -90,7 +98,7 @@ public final class SignUpPanel extends JPanel {
         // -> 회원가입 패널 안에 정보 기입 칸들
         JPanel signUpInput = new JPanel();
         signUpInput.setLayout(new BoxLayout(signUpInput, BoxLayout.PAGE_AXIS));
-        signUpInput.setBackground(Color.WHITE);
+        signUpInput.setOpaque(false);
 
         UI.addField(signUpInput, "이름", name);
         UI.addField(signUpInput, "이메일", email);

@@ -24,6 +24,7 @@ public class UI {
 	public static final Color COLOR_PRIMARY = new Color(220, 53, 69);
 	public static final Color COLOR_BORDER = new Color(224, 227, 234);
 	public static final Color COLOR_NAV_BG = new Color(24, 33, 49); // 검은색, nav 배경색, 추천 상영작 좌측 색
+	public static final Color COLOR_NAV_DARK_BTN = new Color(52, 61, 78);
 	
 	public static final Color COLOR_RED_BTN = new Color(184, 37, 62); // 빨간색, 버튼 색
 	public static final Color COLOR_DARK_BTN = new Color(44, 55, 75); // nav 버튼 색
@@ -37,6 +38,21 @@ public class UI {
 	public static final Color COLOR_OCCUPIED_SEAT = new Color(63, 76, 99); // 예매된 좌석 색
 	public static final Color COLOR_OCCUPIED_SEAT_FG = new Color(115, 125, 142); // 예매된 좌석 번호 색
 	public static final Color COLOR_SCREEN_BAR_BG = new Color(60, 78, 105); // 예매 창 스크린 색
+    
+    public static final Color COLOR_BADGE_SHOWING_BG = new Color(220, 245, 231); // 상영 중 배지 배경색
+	public static final Color COLOR_BADGE_SHOWING_FG = new Color(22, 128, 72); // 상영 중 배지 글씨색
+	public static final Color COLOR_BADGE_UPCOMING_BG = new Color(224, 238, 255); // 개봉 예정 배지 배경색
+	public static final Color COLOR_BADGE_UPCOMING_FG = new Color(29, 98, 201); // 개봉 예정 배지 글씨색
+	public static final Color COLOR_BADGE_ENDED_BG = new Color(233, 236, 242); // 종영/판매 중지 배지 배경색
+	public static final Color COLOR_BADGE_ENDED_FG = new Color(95, 105, 120); // 종영/판매 중지 배지 글씨색
+	
+	public static final Color COLOR_SCHEDULE_BLOCK_BG = new Color(254, 242, 244); // 상영 시간표 회차 블록/활성 토글 배경색
+	public static final Color COLOR_SCHEDULE_BLOCK_BORDER = new Color(243, 196, 204); // 상영 시간표 회차 블록/활성 토글 테두리색
+	public static final Color COLOR_TABLE_HEADER_BG = new Color(243, 245, 248); // 관리자 시간표 테이블 헤더 배경색
+	public static final Color COLOR_READONLY_BG = new Color(241, 243, 246); // 읽기 전용 입력/종료 시각 박스 배경색
+	
+	public static final Color COLOR_SEAT_DEMO_BG = new Color(235, 238, 244); // 관리자 예매 현황 시연 점유 좌석 배경색
+	public static final Color COLOR_SEAT_DEMO_STRIPE = new Color(214, 219, 229); // 관리자 예매 현황 시연 점유 좌석 빗금색
     
     public static final String FONT = "Malgun Gothic";
     public static final Font FONT_TITLE = new Font(FONT, Font.BOLD, 20);

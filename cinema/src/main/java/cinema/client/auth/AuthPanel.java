@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagLayout;
 import java.awt.Color;
+import java.awt.GridBagConstraints;
 
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -50,12 +51,12 @@ public final class AuthPanel extends JPanel {
     }
 
     // 이미 만들어 둔 로그인 화면을 앞으로 가져옵니다.
-    void showLogin() {
+    public void showLogin() {
         layout.show(cards, LOGIN);
     }
 
     // 회원가입 버튼을 눌렀을 때 가입 화면을 보여 줍니다.
-    void showSignUp() {
+    public void showSignUp() {
         layout.show(cards, SIGN_UP);
     }
 
