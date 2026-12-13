@@ -42,7 +42,7 @@ import javax.swing.border.MatteBorder;
 
 import cinema.client.UI;
 import cinema.client.transport.AdminClient;
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSaveResult;
 import cinema.dto.admin.AdminMovieSummary;
@@ -140,9 +140,9 @@ public final class AdminManageMovies extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (!result.success()) {
@@ -483,9 +483,9 @@ public final class AdminManageMovies extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (result.success()) {
@@ -496,7 +496,7 @@ public final class AdminManageMovies extends JPanel {
                     return;
                 }
 
-                if (result.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS) {
+                if (result.errorCode() == AdminErrorCode.ACTIVE_BOOKINGS) {
                     cardConflicts.put(item.movieId(), result.conflicts());
                     refreshMovieList();
                     return;
@@ -555,9 +555,9 @@ public final class AdminManageMovies extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (result.success()) {
@@ -570,7 +570,7 @@ public final class AdminManageMovies extends JPanel {
                 refreshMovieList();
 
                 // 명세서 ⑱·⑳: ACTIVE_BOOKINGS 거절 시 확정 버튼 없이 닫기만 있는 안내 창 표시
-                if (result.errorCode() == AdminMovieErrorCode.ACTIVE_BOOKINGS) {
+                if (result.errorCode() == AdminErrorCode.ACTIVE_BOOKINGS) {
                     StringBuilder sb = new StringBuilder();
                     sb.append("즉시 종영할 수 없어요.\n아직 끝나지 않은 확정 예매가 있습니다.\n\n");
                     for (ScreeningConflict c : result.conflicts()) {
@@ -823,9 +823,9 @@ public final class AdminManageMovies extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 // 명세서 ⑬: 성공일 때만 입력을 비우고 목록을 다시 조회함
@@ -850,14 +850,14 @@ public final class AdminManageMovies extends JPanel {
     }
 
     /** 명세서 6. 공통 오류 처리 (목록 조회용) */
-    private void handleCommonError(AdminMovieErrorCode errorCode, String defaultMessage) {
-        if (errorCode == AdminMovieErrorCode.SESSION_EXPIRED) {
+    private void handleCommonError(AdminErrorCode errorCode, String defaultMessage) {
+        if (errorCode == AdminErrorCode.SESSION_EXPIRED) {
             clearMovies();
             JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if (errorCode == AdminMovieErrorCode.ACCESS_DENIED) {
+        if (errorCode == AdminErrorCode.ACCESS_DENIED) {
             clearMovies();
             JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
             onSessionInvalid.run();
@@ -872,25 +872,25 @@ public final class AdminManageMovies extends JPanel {
     }
 
     /** 명세서 6. 공통 오류 처리 (등록/수정/즉시 종영 저장용) */
-    private void handleSaveError(AdminMovieErrorCode errorCode, String defaultMessage) {
-        if (errorCode == AdminMovieErrorCode.SESSION_EXPIRED) {
+    private void handleSaveError(AdminErrorCode errorCode, String defaultMessage) {
+        if (errorCode == AdminErrorCode.SESSION_EXPIRED) {
             clearMovies();
             JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if (errorCode == AdminMovieErrorCode.ACCESS_DENIED) {
+        if (errorCode == AdminErrorCode.ACCESS_DENIED) {
             clearMovies();
             JOptionPane.showMessageDialog(this, "관리자 권한이 없어 요청을 처리할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if (errorCode == AdminMovieErrorCode.MOVIE_NOT_FOUND) {
+        if (errorCode == AdminErrorCode.MOVIE_NOT_FOUND) {
             JOptionPane.showMessageDialog(this, "대상 영화 정보를 찾을 수 없습니다. 목록을 다시 조회합니다.", "영화 없음", JOptionPane.WARNING_MESSAGE);
             loadMovies();
             return;
         }
-        if (errorCode == AdminMovieErrorCode.NETWORK_ERROR || errorCode == AdminMovieErrorCode.REQUEST_TIMEOUT) {
+        if (errorCode == AdminErrorCode.NETWORK_ERROR || errorCode == AdminErrorCode.REQUEST_TIMEOUT) {
             JOptionPane.showMessageDialog(
                     this,
                     "서버 응답이 끊겼거나 시간 초과되었습니다.\n중복 요청 방지를 위해 자동 재전송하지 않았으니 영화 목록에서 반영 여부를 먼저 확인해 주세요.",
@@ -900,7 +900,7 @@ public final class AdminManageMovies extends JPanel {
             loadMovies();
             return;
         }
-        String msg = (errorCode == AdminMovieErrorCode.INVALID_INPUT)
+        String msg = (errorCode == AdminErrorCode.INVALID_INPUT)
                 ? "입력값이 올바르지 않습니다. 내용을 다시 확인해 주세요."
                 : defaultMessage;
         JOptionPane.showMessageDialog(this, msg, "요청 실패", JOptionPane.WARNING_MESSAGE);

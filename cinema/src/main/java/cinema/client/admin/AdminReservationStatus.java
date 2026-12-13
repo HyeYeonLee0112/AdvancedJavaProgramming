@@ -54,7 +54,7 @@ import javax.swing.event.DocumentListener;
 import cinema.client.UI;
 import cinema.client.admin.AdminScreeningSchedule.SelectedScreeningRef;
 import cinema.client.transport.AdminClient;
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSummary;
 import cinema.dto.admin.AdminMovieSummary.MovieStatus;
@@ -266,9 +266,9 @@ public final class AdminReservationStatus extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                    result = AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (!result.success()) {
@@ -347,9 +347,9 @@ public final class AdminReservationStatus extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = ScreeningResult.failure("SERVER_ERROR");
+                    result = ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = ScreeningResult.failure("SERVER_ERROR");
+                    result = ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (!result.success()) {
@@ -791,9 +791,9 @@ public final class AdminReservationStatus extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = ScreeningStatusResult.failure("SERVER_ERROR");
+                    result = ScreeningStatusResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = ScreeningStatusResult.failure("SERVER_ERROR");
+                    result = ScreeningStatusResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (!result.success()) {
@@ -843,14 +843,14 @@ public final class AdminReservationStatus extends JPanel {
         rebuildSeatGrid(bookedSeats, heldSeats);
     }
 
-    private void handleMovieListError(AdminMovieErrorCode errorCode) {
-        if (errorCode == AdminMovieErrorCode.SESSION_EXPIRED) {
+    private void handleMovieListError(AdminErrorCode errorCode) {
+        if (errorCode == AdminErrorCode.SESSION_EXPIRED) {
             clearStatus();
             JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if (errorCode == AdminMovieErrorCode.ACCESS_DENIED) {
+        if (errorCode == AdminErrorCode.ACCESS_DENIED) {
             clearStatus();
             JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
             onSessionInvalid.run();
@@ -859,15 +859,15 @@ public final class AdminReservationStatus extends JPanel {
         setNoShowtimesState("영화 목록을 불러오지 못했습니다.");
         JOptionPane.showMessageDialog(this, "영화 목록을 불러오지 못했습니다. 상단 '예매 현황' 탭을 눌러 다시 시도해 주세요.", "조회 오류", JOptionPane.WARNING_MESSAGE);
     }
-
-    private void handleScreeningListError(String errorCode) {
-        if ("SESSION_EXPIRED".equals(errorCode)) {
+    
+    private void handleScreeningListError(AdminErrorCode errorCode) {
+        if (errorCode == AdminErrorCode.SESSION_EXPIRED) {
             clearStatus();
             JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if ("ACCESS_DENIED".equals(errorCode)) {
+        if (errorCode == AdminErrorCode.ACCESS_DENIED) {
             clearStatus();
             JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
             onSessionInvalid.run();
@@ -877,28 +877,28 @@ public final class AdminReservationStatus extends JPanel {
         JOptionPane.showMessageDialog(this, "선택한 날짜의 회차 목록을 불러오지 못했습니다. 날짜를 다시 확인하거나 탭을 눌러 재조회해 주세요.", "조회 오류", JOptionPane.WARNING_MESSAGE);
     }
 
-    private void handleStatusError(String errorCode) {
-        if ("SESSION_EXPIRED".equals(errorCode)) {
+    private void handleStatusError(AdminErrorCode errorCode) {
+        if (errorCode == AdminErrorCode.SESSION_EXPIRED) {
             clearStatus();
             JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if ("ACCESS_DENIED".equals(errorCode)) {
+        if (errorCode == AdminErrorCode.ACCESS_DENIED) {
             clearStatus();
             JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if ("SCREENING_NOT_FOUND".equals(errorCode)) {
+        if (errorCode == AdminErrorCode.SCREENING_NOT_FOUND) {
             JOptionPane.showMessageDialog(this, "선택한 회차가 편성에서 제외되었거나 존재하지 않습니다. 해당 날짜의 회차 목록을 다시 불러옵니다.", "회차 없음", JOptionPane.WARNING_MESSAGE);
             loadShowtimesForCurrentSelection(null);
             return;
         }
-        String msg = switch (errorCode != null ? errorCode : "") {
-            case "INVALID_INPUT" -> "올바르지 않은 회차 번호입니다.";
-            case "NETWORK_ERROR" -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 회차를 다시 선택해 주세요.";
-            case "REQUEST_TIMEOUT" -> "서버 응답 대기 시간이 초과되었습니다. 회차를 다시 선택해 재조회해 주세요.";
+        String msg = switch (errorCode != null ? errorCode : AdminErrorCode.SERVER_ERROR) {
+            case INVALID_INPUT -> "올바르지 않은 회차 번호입니다.";
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 회차를 다시 선택해 주세요.";
+            case REQUEST_TIMEOUT -> "서버 응답 대기 시간이 초과되었습니다. 회차를 다시 선택해 재조회해 주세요.";
             default -> "회차별 예매 현황을 불러오지 못했습니다. 회차를 다시 선택해 재조회해 주세요.";
         };
         JOptionPane.showMessageDialog(this, msg, "조회 오류", JOptionPane.WARNING_MESSAGE);

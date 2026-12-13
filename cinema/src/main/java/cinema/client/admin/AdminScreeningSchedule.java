@@ -51,7 +51,7 @@ import javax.swing.event.DocumentListener;
 
 import cinema.client.UI;
 import cinema.client.transport.AdminClient;
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSummary;
 import cinema.dto.admin.AdminMovieSummary.MovieStatus;
@@ -251,13 +251,13 @@ public final class AdminScreeningSchedule extends JPanel {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     bundle = new LoadBundle(
-                            ScreeningResult.failure("SERVER_ERROR"),
-                            AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR)
+                            ScreeningResult.failure(AdminErrorCode.SERVER_ERROR),
+                            AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR)
                     );
                 } catch (ExecutionException e) {
                     bundle = new LoadBundle(
-                            ScreeningResult.failure("SERVER_ERROR"),
-                            AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR)
+                            ScreeningResult.failure(AdminErrorCode.SERVER_ERROR),
+                            AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR)
                     );
                 }
 
@@ -1130,9 +1130,9 @@ public final class AdminScreeningSchedule extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = ScreeningResult.failure("SERVER_ERROR");
+                    result = ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = ScreeningResult.failure("SERVER_ERROR");
+                    result = ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (result.success()) {
@@ -1150,7 +1150,7 @@ public final class AdminScreeningSchedule extends JPanel {
                 }
 
                 // 명세서 ㉓: TIME_CONFLICT 시 겹친 상대 회차 안내 및 기존 시간표·입력값 유지
-                if ("TIME_CONFLICT".equals(result.errorCode())) {
+                if (result.errorCode() == AdminErrorCode.TIME_CONFLICT) {
                     String conflictMsg = formatTimeConflictMessage(result.cards());
                     JOptionPane.showMessageDialog(
                             AdminScreeningSchedule.this,
@@ -1240,9 +1240,9 @@ public final class AdminScreeningSchedule extends JPanel {
                     result = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    result = ScreeningResult.failure("SERVER_ERROR");
+                    result = ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
                 } catch (ExecutionException e) {
-                    result = ScreeningResult.failure("SERVER_ERROR");
+                    result = ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
                 }
 
                 if (result.success()) {
@@ -1258,21 +1258,21 @@ public final class AdminScreeningSchedule extends JPanel {
     }
 
     /** 명세서 6. 충돌 및 공통 오류 응답 처리 */
-    private void handleScreeningError(String errorCode, String defaultMessage) {
-        if ("SESSION_EXPIRED".equals(errorCode)) {
+    private void handleScreeningError(AdminErrorCode errorCode, String defaultMessage) {
+        if (errorCode == AdminErrorCode.SESSION_EXPIRED) {
             clearSchedules();
             JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if ("ACCESS_DENIED".equals(errorCode)) {
+        if (errorCode == AdminErrorCode.ACCESS_DENIED) {
             clearSchedules();
             JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if ("ACTIVE_BOOKINGS".equals(errorCode) || "ALREADY_STARTED".equals(errorCode)) {
-            String msg = "ACTIVE_BOOKINGS".equals(errorCode)
+        if (errorCode == AdminErrorCode.ACTIVE_BOOKINGS || errorCode == AdminErrorCode.ALREADY_STARTED) {
+            String msg = (errorCode == AdminErrorCode.ACTIVE_BOOKINGS)
                     ? "확정 예매가 남아 있어 회차를 변경하거나 삭제할 수 없습니다."
                     : "이미 상영이 시작된 회차는 변경하거나 삭제할 수 없습니다.";
             JOptionPane.showMessageDialog(this, msg, "변경 제한", JOptionPane.WARNING_MESSAGE);
@@ -1280,15 +1280,15 @@ public final class AdminScreeningSchedule extends JPanel {
             loadSchedulesForDate(selectedDate, null);
             return;
         }
-        if ("SCREENING_NOT_FOUND".equals(errorCode)
-                || "MOVIE_NOT_FOUND".equals(errorCode)
-                || "HALL_NOT_FOUND".equals(errorCode)) {
+        if (errorCode == AdminErrorCode.SCREENING_NOT_FOUND
+                || errorCode == AdminErrorCode.MOVIE_NOT_FOUND
+                || errorCode == AdminErrorCode.HALL_NOT_FOUND) {
             JOptionPane.showMessageDialog(this, "선택한 회차·영화·상영관 정보를 찾을 수 없어 목록을 다시 불러옵니다.", "대상 없음", JOptionPane.WARNING_MESSAGE);
             exitEditMode();
             loadSchedulesForDate(selectedDate, null);
             return;
         }
-        if ("NETWORK_ERROR".equals(errorCode) || "REQUEST_TIMEOUT".equals(errorCode)) {
+        if (errorCode == AdminErrorCode.NETWORK_ERROR || errorCode == AdminErrorCode.REQUEST_TIMEOUT) {
             JOptionPane.showMessageDialog(
                     this,
                     "서버 응답이 끊겼거나 시간 초과되었습니다.\n중복 요청 방지를 위해 자동 재전송하지 않았으니 시간표를 다시 확인해 주세요.",
@@ -1299,10 +1299,10 @@ public final class AdminScreeningSchedule extends JPanel {
             return;
         }
 
-        String msg = switch (errorCode != null ? errorCode : "") {
-            case "INVALID_MOVE" -> "같은 편성일 안에서만 이동할 수 있습니다.";
-            case "OUT_OF_PERIOD" -> "선택한 영화의 상영 기간(개봉일~종영일)을 벗어난 날짜입니다.";
-            case "INVALID_INPUT" -> "입력값이 올바르지 않습니다. 시각과 항목을 다시 확인해 주세요.";
+        String msg = switch (errorCode != null ? errorCode : AdminErrorCode.SERVER_ERROR) {
+            case INVALID_MOVE -> "같은 편성일 안에서만 이동할 수 있습니다.";
+            case OUT_OF_PERIOD -> "선택한 영화의 상영 기간(개봉일~종영일)을 벗어난 날짜입니다.";
+            case INVALID_INPUT -> "입력값이 올바르지 않습니다. 시각과 항목을 다시 확인해 주세요.";
             default -> defaultMessage;
         };
         JOptionPane.showMessageDialog(this, msg, "요청 실패", JOptionPane.WARNING_MESSAGE);

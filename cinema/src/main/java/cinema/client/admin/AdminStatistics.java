@@ -38,6 +38,7 @@ import javax.swing.border.MatteBorder;
 
 import cinema.client.UI;
 import cinema.client.transport.AdminClient;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSummary;
 import cinema.dto.admin.BookingStatsResult;
@@ -198,9 +199,9 @@ public final class AdminStatistics extends JPanel {
                     bundle = get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    bundle = new StatsLoadBundle(BookingStatsResult.failure("SERVER_ERROR"), null);
+                    bundle = new StatsLoadBundle(BookingStatsResult.failure(AdminErrorCode.SERVER_ERROR), null);
                 } catch (ExecutionException e) {
-                    bundle = new StatsLoadBundle(BookingStatsResult.failure("SERVER_ERROR"), null);
+                    bundle = new StatsLoadBundle(BookingStatsResult.failure(AdminErrorCode.SERVER_ERROR), null);
                 }
 
                 BookingStatsResult result = bundle.statsResult;
@@ -257,20 +258,20 @@ public final class AdminStatistics extends JPanel {
         rebuildMovieStatsTable();
     }
 
-    private void handleStatsError(String errorCode) {
-        if ("SESSION_EXPIRED".equals(errorCode)) {
+    private void handleStatsError(AdminErrorCode errorCode) {
+        if (errorCode == AdminErrorCode.SESSION_EXPIRED) {
             JOptionPane.showMessageDialog(this, "관리자 로그인 세션이 만료되었습니다. 다시 로그인해 주세요.", "세션 만료", JOptionPane.WARNING_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        if ("ACCESS_DENIED".equals(errorCode)) {
+        if (errorCode == AdminErrorCode.ACCESS_DENIED) {
             JOptionPane.showMessageDialog(this, "관리자 권한이 없어 접근할 수 없습니다.", "접근 불가", JOptionPane.ERROR_MESSAGE);
             onSessionInvalid.run();
             return;
         }
-        String msg = switch (errorCode != null ? errorCode : "") {
-            case "NETWORK_ERROR" -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
-            case "REQUEST_TIMEOUT" -> "서버 응답 대기 시간이 초과되었습니다. 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
+        String msg = switch (errorCode != null ? errorCode : AdminErrorCode.SERVER_ERROR) {
+            case NETWORK_ERROR -> "서버와 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
+            case REQUEST_TIMEOUT -> "서버 응답 대기 시간이 초과되었습니다. 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
             default -> "통계 데이터를 불러오지 못했습니다. 상단 '통계' 탭을 눌러 다시 시도해 주세요.";
         };
         JOptionPane.showMessageDialog(this, msg, "조회 오류", JOptionPane.WARNING_MESSAGE);
