@@ -6,6 +6,7 @@ import cinema.dto.admin.ScreeningEdit.Mode;
 import cinema.dto.admin.ScreeningResult;
 import cinema.server.auth.AuthService;
 import cinema.server.db.DbConnection;
+import cinema.server.db.TransactionManager;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -50,6 +51,43 @@ public final class AdminScreeningService {
         CREATE, // 영화 번호를 받아 새 회차를 추가함
         UPDATE, // 기존 회차의 영화는 유지하고 관이나 시작 일시를 변경함
         DELETE  // 기존 회차를 편성에서 제외함
+    }
+
+    // 추가는 영화 번호를, 수정과 삭제는 회차 번호를 받아 한 작업으로 처리함
+    ScreeningResult save(String token, Action action, long id, ScreeningEdit edit) {
+        var denied = auth.requireAdmin(token);
+        boolean rejected = denied.isPresent();
+        if (rejected) {
+            return ScreeningResult.failure(denied.orElseThrow().name());
+        }
+
+        // 편성 변경을 시작하기 전에 요청 종류에 맞는 입력인지 확인함
+        boolean invalidRequest = action == null || id <= 0;
+        if (invalidRequest) {
+            return ScreeningResult.failure("INVALID_INPUT");
+        }
+        boolean needsEdit = action != Action.DELETE;
+        if (needsEdit) {
+            boolean invalidEdit = edit == null || !edit.valid();
+            if (invalidEdit) {
+                return ScreeningResult.failure("INVALID_INPUT");
+            }
+            boolean invalidDate = !validDay(edit.start().toLocalDate());
+            boolean creatingByDrag = action == Action.CREATE && edit.mode() != Mode.FORM;
+            boolean invalidPlacement = invalidDate || creatingByDrag;
+            if (invalidPlacement) {
+                return ScreeningResult.failure("INVALID_INPUT");
+            }
+        }
+
+        // 새 회차 등록이 실패하면 원본을 편성에서 제외한 작업도 함께 되돌림
+        try (var transaction = TransactionManager.begin()) {
+            var result = change(transaction.connection(), action, id, edit);
+            transaction.finish(result.success());
+            return result;
+        } catch (SQLException | IllegalStateException error) {
+            return ScreeningResult.failure("SERVER_ERROR");
+        }
     }
 
     // 영화와 상영관을 잠근 뒤 원본 회차의 최신 상태로 수정·삭제 가능 여부를 확인함
