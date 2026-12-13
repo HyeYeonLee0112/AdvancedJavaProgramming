@@ -70,7 +70,6 @@ public final class AdminReportClientCheck {
         check("SESSION_EXPIRED".equals(api.getBookingStats("").errorCode()), "세션 만료");
         check("ACCESS_DENIED".equals(api.getScreeningBookingStatus("customer", 101).errorCode()), "권한 거절");
         AdminClient socket = new SocketAdminClient();
-        check("NOT_IMPLEMENTED".equals(socket.getScreeningBookingStatus(token, 101).errorCode()), "현황 연결 준비 중");
         check("NOT_IMPLEMENTED".equals(socket.getBookingStats(token).errorCode()), "통계 연결 준비 중");
     }
 

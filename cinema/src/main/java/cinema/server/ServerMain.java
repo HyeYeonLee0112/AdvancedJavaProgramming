@@ -5,10 +5,13 @@ import cinema.protocol.AdminMovieProtocol;
 import cinema.protocol.AdminScreeningProtocol;
 import cinema.protocol.BookingProtocol;
 import cinema.protocol.MovieProtocol;
+import cinema.protocol.ScreeningStatusProtocol;
 import cinema.server.admin.AdminMovieRequestHandler;
 import cinema.server.admin.AdminMovieService;
 import cinema.server.admin.AdminScreeningRequestHandler;
 import cinema.server.admin.AdminScreeningService;
+import cinema.server.admin.ScreeningStatusRequestHandler;
+import cinema.server.admin.ScreeningStatusService;
 import cinema.server.auth.AuthRequestHandler;
 import cinema.server.auth.AuthService;
 import cinema.server.booking.BookingRequestHandler;
@@ -56,8 +59,9 @@ public final class ServerMain {
         MovieService movieService = new MovieService();
         // 관리자가 영화를 변경하면 고객이 사용하던 상세 캐시에도 변경을 반영함
         AdminMovieService adminMovieService = new AdminMovieService(authService, movieService);
-        // 영화 관리와 상영 편성에서 같은 관리자 로그인 세션을 확인함
+        // 영화 관리와 상영 편성, 회차 현황에서 같은 관리자 로그인 세션을 확인함
         AdminScreeningService scheduleService = new AdminScreeningService(authService);
+        ScreeningStatusService statusService = new ScreeningStatusService(authService);
         QuoteService quoteService = new QuoteService();
         MockPaymentService paymentService = new MockPaymentService();
 
@@ -70,6 +74,7 @@ public final class ServerMain {
         MovieRequestHandler movieHandler = new MovieRequestHandler(movieService);
         AdminMovieRequestHandler adminHandler = new AdminMovieRequestHandler(adminMovieService);
         AdminScreeningRequestHandler scheduleHandler = new AdminScreeningRequestHandler(scheduleService);
+        ScreeningStatusRequestHandler statusHandler = new ScreeningStatusRequestHandler(statusService);
         QuoteRequestHandler quoteHandler = new QuoteRequestHandler(quoteService);
         SeatHoldRequestHandler holdHandler = new SeatHoldRequestHandler(seatHoldService);
         BookingRequestHandler bookingHandler = new BookingRequestHandler(bookingService);
@@ -88,7 +93,7 @@ public final class ServerMain {
                 try {
                     // 스레드 풀에 처리를 맡기고 main은 다음 연결을 받는 데 집중함.
                     workers.execute(() -> handle(clientSocket, authHandler, movieHandler,
-                            quoteHandler, holdHandler, bookingHandler, adminHandler, scheduleHandler));
+                            quoteHandler, holdHandler, bookingHandler, adminHandler, scheduleHandler, statusHandler));
                 } catch (RejectedExecutionException busy) {
                     // 작업 스레드와 대기열이 모두 차서 처리를 맡기지 못하면 이번 소켓을 닫음.
                     clientSocket.close();
@@ -101,7 +106,8 @@ public final class ServerMain {
     private static void handle(Socket clientSocket, AuthRequestHandler authHandler,
                                MovieRequestHandler movieHandler, QuoteRequestHandler quoteHandler,
                                SeatHoldRequestHandler holdHandler, BookingRequestHandler bookingHandler,
-                               AdminMovieRequestHandler adminHandler, AdminScreeningRequestHandler scheduleHandler) {
+                               AdminMovieRequestHandler adminHandler, AdminScreeningRequestHandler scheduleHandler,
+                               ScreeningStatusRequestHandler statusHandler) {
         try (clientSocket) {
             // 소켓에서 읽을 데이터가 오지 않을 때 최대 5초 동안 기다리도록 설정함.
             clientSocket.setSoTimeout(READ_TIMEOUT_MILLIS);
@@ -121,6 +127,7 @@ public final class ServerMain {
                 case AdminScreeningProtocol.LIST, AdminScreeningProtocol.CREATE,
                      AdminScreeningProtocol.UPDATE, AdminScreeningProtocol.DELETE ->
                         scheduleHandler.handle(command, input, output);
+                case ScreeningStatusProtocol.COMMAND -> statusHandler.handle(input, output);
                 case MovieProtocol.LIST_MOVIES -> movieHandler.listMovies(output);
                 case MovieProtocol.GET_MOVIE -> movieHandler.getMovie(input, output);
                 case MovieProtocol.LIST_SHOWTIMES -> movieHandler.listShowtimes(input, output);
