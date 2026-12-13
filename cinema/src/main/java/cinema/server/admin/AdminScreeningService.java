@@ -1,5 +1,6 @@
 package cinema.server.admin;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.ScreeningCard;
 import cinema.dto.admin.ScreeningEdit;
 import cinema.dto.admin.ScreeningEdit.Mode;
@@ -32,17 +33,17 @@ public final class AdminScreeningService {
         var denied = auth.requireAdmin(token);
         boolean rejected = denied.isPresent();
         if (rejected) {
-            return ScreeningResult.failure(denied.orElseThrow().name());
+            return ScreeningResult.failure(denied.orElseThrow());
         }
         boolean invalidDate = !validDay(date);
         if (invalidDate) {
-            return ScreeningResult.failure("INVALID_INPUT");
+            return ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
         }
 
         try (var connection = DbConnection.open()) {
             return ScreeningResult.listed(dao.halls(connection), dao.day(connection, date));
         } catch (SQLException | IllegalStateException error) {
-            return ScreeningResult.failure("SERVER_ERROR");
+            return ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -58,25 +59,25 @@ public final class AdminScreeningService {
         var denied = auth.requireAdmin(token);
         boolean rejected = denied.isPresent();
         if (rejected) {
-            return ScreeningResult.failure(denied.orElseThrow().name());
+            return ScreeningResult.failure(denied.orElseThrow());
         }
 
         // 편성 변경을 시작하기 전에 요청 종류에 맞는 입력인지 확인함
         boolean invalidRequest = action == null || id <= 0;
         if (invalidRequest) {
-            return ScreeningResult.failure("INVALID_INPUT");
+            return ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         boolean needsEdit = action != Action.DELETE;
         if (needsEdit) {
             boolean invalidEdit = edit == null || !edit.valid();
             if (invalidEdit) {
-                return ScreeningResult.failure("INVALID_INPUT");
+                return ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
             }
             boolean invalidDate = !validDay(edit.start().toLocalDate());
             boolean creatingByDrag = action == Action.CREATE && edit.mode() != Mode.FORM;
             boolean invalidPlacement = invalidDate || creatingByDrag;
             if (invalidPlacement) {
-                return ScreeningResult.failure("INVALID_INPUT");
+                return ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
             }
         }
 
@@ -86,7 +87,7 @@ public final class AdminScreeningService {
             transaction.finish(result.success());
             return result;
         } catch (SQLException | IllegalStateException error) {
-            return ScreeningResult.failure("SERVER_ERROR");
+            return ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -99,7 +100,7 @@ public final class AdminScreeningService {
         ScreeningCard original = creating ? null : dao.find(connection, id);
         boolean missing = !creating && original == null;
         if (missing) {
-            return ScreeningResult.failure("SCREENING_NOT_FOUND");
+            return ScreeningResult.failure(AdminErrorCode.SCREENING_NOT_FOUND);
         }
 
         // 종영일 변경과 편성이 같은 영화의 상영 기간을 기준으로 처리되도록 영화부터 잠금 처리함
@@ -107,7 +108,7 @@ public final class AdminScreeningService {
         var period = movies.lockMovie(connection, movieId);
         boolean movieMissing = period == null;
         if (movieMissing) {
-            return ScreeningResult.failure("MOVIE_NOT_FOUND");
+            return ScreeningResult.failure(AdminErrorCode.MOVIE_NOT_FOUND);
         }
 
         // 두 관리자가 서로 반대 방향으로 관을 옮겨도 항상 작은 관 번호부터 잠금 처리함
@@ -115,39 +116,39 @@ public final class AdminScreeningService {
         long sourceHall = creating ? targetHall : original.hallId();
         boolean firstLocked = dao.lockHall(connection, Math.min(sourceHall, targetHall));
         if (!firstLocked) {
-            return ScreeningResult.failure("HALL_NOT_FOUND");
+            return ScreeningResult.failure(AdminErrorCode.HALL_NOT_FOUND);
         }
         boolean movingBetweenHalls = sourceHall != targetHall;
         if (movingBetweenHalls) {
             boolean secondLocked = dao.lockHall(connection, Math.max(sourceHall, targetHall));
             if (!secondLocked) {
-                return ScreeningResult.failure("HALL_NOT_FOUND");
+                return ScreeningResult.failure(AdminErrorCode.HALL_NOT_FOUND);
             }
         }
 
         if (!creating) {
             boolean current = dao.lockCurrent(connection, id);
             if (!current) {
-                return ScreeningResult.failure("SCREENING_NOT_FOUND");
+                return ScreeningResult.failure(AdminErrorCode.SCREENING_NOT_FOUND);
             }
             // 잠금을 기다리는 사이에 예매가 확정되거나 상영이 시작됐는지 다시 확인함
             original = dao.find(connection, id);
             boolean noLongerCurrent = original == null;
             if (noLongerCurrent) {
-                return ScreeningResult.failure("SCREENING_NOT_FOUND");
+                return ScreeningResult.failure(AdminErrorCode.SCREENING_NOT_FOUND);
             }
             boolean started = original.started();
             if (started) {
-                return ScreeningResult.failure("ALREADY_STARTED");
+                return ScreeningResult.failure(AdminErrorCode.ALREADY_STARTED);
             }
             boolean booked = original.booked();
             if (booked) {
-                return ScreeningResult.failure("ACTIVE_BOOKINGS");
+                return ScreeningResult.failure(AdminErrorCode.ACTIVE_BOOKINGS);
             }
             if (deleting) {
                 // 종영일 단축으로 기간을 벗어난 미래 회차도 관리자가 정리할 수 있도록 처리함
                 boolean removed = dao.archive(connection, id);
-                return removed ? ScreeningResult.saved(id) : ScreeningResult.failure("ALREADY_STARTED");
+                return removed ? ScreeningResult.saved(id) : ScreeningResult.failure(AdminErrorCode.ALREADY_STARTED);
             }
         }
         return place(connection, movieId, period, original, edit);
@@ -172,12 +173,12 @@ public final class AdminScreeningService {
         boolean replacing = original != null;
         boolean invalidMove = replacing && !validMove(original, edit);
         if (invalidMove) {
-            return ScreeningResult.failure("INVALID_MOVE");
+            return ScreeningResult.failure(AdminErrorCode.INVALID_MOVE);
         }
         var start = edit.start();
         boolean past = !start.isAfter(dao.now(connection));
         if (past) {
-            return ScreeningResult.failure("ALREADY_STARTED");
+            return ScreeningResult.failure(AdminErrorCode.ALREADY_STARTED);
         }
 
         // 종영일 밤에 시작해서 자정을 넘기는 회차도 시작일 기준으로 편성을 허용함
@@ -186,7 +187,7 @@ public final class AdminScreeningService {
         boolean afterEnd = period.endDate() != null && day.isAfter(period.endDate());
         boolean outsidePeriod = !period.enabled() || beforeRelease || afterEnd;
         if (outsidePeriod) {
-            return ScreeningResult.failure("OUT_OF_PERIOD");
+            return ScreeningResult.failure(AdminErrorCode.OUT_OF_PERIOD);
         }
 
         boolean sameHall = replacing && original.hallId() == edit.hallId();
@@ -198,7 +199,7 @@ public final class AdminScreeningService {
         var end = start.plusMinutes(dao.minutes(connection, movieId));
         boolean overflow = end.getYear() > 9999;
         if (overflow) {
-            return ScreeningResult.failure("INVALID_INPUT");
+            return ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
         }
 
         // 수정할 원본만 제외하고 전날부터 이어진 회차까지 검사함
@@ -212,11 +213,11 @@ public final class AdminScreeningService {
         if (replacing) {
             boolean removed = dao.archive(connection, originalId);
             if (!removed) {
-                return ScreeningResult.failure("ALREADY_STARTED");
+                return ScreeningResult.failure(AdminErrorCode.ALREADY_STARTED);
             }
         }
         long newId = dao.insert(connection, movieId, edit.hallId(), start);
         boolean created = newId > 0;
-        return created ? ScreeningResult.saved(newId) : ScreeningResult.failure("ALREADY_STARTED");
+        return created ? ScreeningResult.saved(newId) : ScreeningResult.failure(AdminErrorCode.ALREADY_STARTED);
     }
 }

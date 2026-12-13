@@ -1,5 +1,6 @@
 package cinema.protocol;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.ScreeningStatusResult;
 import cinema.dto.admin.ScreeningStatusResult.Status;
 import cinema.dto.booking.AudienceCounts;
@@ -21,7 +22,7 @@ public final class ScreeningStatusProtocol {
         boolean success = result.success();
         out.writeBoolean(success);
         if (!success) {
-            out.writeUTF(result.errorCode());
+            out.writeUTF(result.errorCode().name());
             return;
         }
 
@@ -48,7 +49,7 @@ public final class ScreeningStatusProtocol {
     public static ScreeningStatusResult read(DataInputStream in) throws IOException {
         boolean success = in.readBoolean();
         if (!success) {
-            return ScreeningStatusResult.failure(in.readUTF());
+            return ScreeningStatusResult.failure(AdminErrorCode.valueOf(in.readUTF()));
         }
 
         long screeningId = in.readLong();

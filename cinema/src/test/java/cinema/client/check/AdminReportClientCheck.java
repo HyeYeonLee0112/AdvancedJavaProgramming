@@ -2,6 +2,7 @@ package cinema.client.check;
 
 import cinema.client.transport.AdminClient;
 import cinema.client.transport.MockAdminClient;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.BookingStatsResult;
 import cinema.dto.admin.BookingStatsResult.Counts;
 import cinema.dto.booking.AudienceCounts;
@@ -63,13 +64,13 @@ public final class AdminReportClientCheck {
 
     // 오류가 빈 좌석이나 실적 0건으로 표시되지 않도록 실패 응답을 확인함
     private static void checkFailures(AdminClient api, String token) {
-        check("INVALID_INPUT".equals(api.getScreeningBookingStatus(token, 0).errorCode()), "잘못된 회차 번호");
+        check(api.getScreeningBookingStatus(token, 0).errorCode() == AdminErrorCode.INVALID_INPUT, "잘못된 회차 번호");
         var missing = api.getScreeningBookingStatus(token, 999);
-        check("SCREENING_NOT_FOUND".equals(missing.errorCode()) && missing.status() == null, "없는 회차");
-        check("SESSION_EXPIRED".equals(api.getBookingStats("").errorCode()), "세션 만료");
-        check("ACCESS_DENIED".equals(api.getScreeningBookingStatus("customer", 101).errorCode()), "권한 거절");
+        check(missing.errorCode() == AdminErrorCode.SCREENING_NOT_FOUND && missing.status() == null, "없는 회차");
+        check(api.getBookingStats("").errorCode() == AdminErrorCode.SESSION_EXPIRED, "세션 만료");
+        check(api.getScreeningBookingStatus("customer", 101).errorCode() == AdminErrorCode.ACCESS_DENIED, "권한 거절");
         var denied = api.getBookingStats("customer");
-        check("ACCESS_DENIED".equals(denied.errorCode()) && denied.movies().isEmpty(), "통계 권한 거절");
+        check(denied.errorCode() == AdminErrorCode.ACCESS_DENIED && denied.movies().isEmpty(), "통계 권한 거절");
     }
 
     // 실패한 확인 항목을 Eclipse 콘솔에 표시함

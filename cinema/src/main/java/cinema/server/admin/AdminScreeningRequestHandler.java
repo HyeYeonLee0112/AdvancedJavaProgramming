@@ -1,5 +1,6 @@
 package cinema.server.admin;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.ScreeningResult;
 import cinema.protocol.AdminScreeningProtocol;
 import cinema.server.admin.AdminScreeningService.Action;
@@ -30,11 +31,11 @@ public final class AdminScreeningRequestHandler {
                 case AdminScreeningProtocol.UPDATE ->
                         service.save(token, Action.UPDATE, in.readLong(), AdminScreeningProtocol.readEdit(in));
                 case AdminScreeningProtocol.DELETE -> service.save(token, Action.DELETE, in.readLong(), null);
-                default -> ScreeningResult.failure("INVALID_INPUT");
+                default -> ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
             };
         } catch (DateTimeException | IllegalArgumentException malformed) {
             // 날짜나 편집 방식이 잘못된 경우 편성을 변경하지 않고 입력 오류로 응답함
-            result = ScreeningResult.failure("INVALID_INPUT");
+            result = ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         AdminScreeningProtocol.write(out, result);
     }

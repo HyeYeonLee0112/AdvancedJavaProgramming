@@ -92,7 +92,7 @@ public class AdminReportExample {
 
 | 값 | 기준 | 예제 합계 |
 | --- | --- | --- |
-| `audience()` | 상영 기간에 시작해 상영을 마친 확정 예매 기준 | 2명 |
+| `audience()` | 종료 시각에 도달한 회차의 확정 인원. 현재 개봉일·종영일로 과거 실적을 다시 거르지 않음 | 2명 |
 | `activeBookings()` | 예정 회차를 포함한 확정 예매 | 2건 |
 | `activePeople()` | 확정 예매의 관람 유형별 인원 합 | 5명 |
 | `cancellations()` | 취소된 예매 | 1건 |
@@ -132,22 +132,26 @@ if (loaded) {
 
 `cinema/src/test/java/cinema/server/admin/BookingStatsSocketCheck.java`
 
-영화별 정렬과 전체 합계, 로그아웃 뒤 접근 거절을 검사함. 선택한 회차 번호는 필요하지 않습니다.
+같은 관리자 계정으로 일반 로그인과 관리자 로그인을 각각 수행합니다. 일반 로그인 토큰으로는 영화 관리·편성·회차 현황·통계 조회가 모두 거절되고, 관리자 로그인 토큰으로는 통계 조회가 성공하는지 검사합니다. 영화별 정렬과 전체 합계, 로그아웃 후 접근 차단도 확인합니다.
 
 1. 별도 테스트 DB에 연결한 `ServerMain`을 실행합니다. Eclipse의 Run Configurations → Environment에 테스트 관리자 `S13_EMAIL`, `S13_PASSWORD`를 설정합니다.
 2. Run As → Java Application으로 실행합니다. 영화별 통계와 전체 합계 뒤에 `PASS S16`이 표시되면 성공입니다.
 3. 원본 예매와도 대조하려면 Program arguments에 `--db`를 추가하고 검사 프로그램에 서버와 같은 `CINEMA_DB_URL`, `CINEMA_DB_USER`, `CINEMA_DB_PASSWORD`를 설정합니다. 서버 응답과 원본 조회 사이에 예매나 취소가 발생하면 값이 달라질 수 있으므로 다른 작업이 없는 테스트 DB에서 실행합니다.
 
-`--db`는 예매 원본의 확정 건수·확정 인원·취소 건수를 대조합니다. 누적 관객은 상영 종료 시각에 따라 달라지므로 [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)의 5-2에서 종료 1초 전과 종료 정각을 따로 비교합니다.
+`--db`는 예매 원본의 확정 건수·확정 인원·취소 건수를 대조합니다.
+
+누적 관객은 [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)의 5-2 또는 `cinema.server.admin.BookingStatsHistoryCheck`로 검사합니다. 이 검사는 MySQL의 `CREATE TEMPORARY TABLES` 권한이 필요하며 해당 연결의 임시 테이블만 사용합니다. 자정을 넘긴 회차는 종료 1초 전 0명, 종료 정각 12명, 종영일을 회차 전날로 앞당긴 뒤에도 12명이어야 합니다.
 
 ## 오류 처리
+
+영화 관리·상영 편성·예매 현황·통계의 `errorCode()`는 모두 [`AdminErrorCode`](../../cinema/src/main/java/cinema/dto/admin/AdminErrorCode.java)를 반환합니다. 성공하면 `null`이고, 실패하면 `result.errorCode() == AdminErrorCode.ACCESS_DENIED`처럼 비교합니다. 이전의 `AdminMovieErrorCode`와 문자열 비교 코드는 이 방식으로 바꿉니다. 소켓에서 주고받는 오류 이름과 전송 순서는 그대로입니다.
 
 먼저 `success()`를 확인합니다. 실패했을 때 `status()`는 비어 있고 통계의 `movies()`는 빈 목록입니다. 실패 시에는 이전 회차의 좌석도나 0건 통계를 표시하지 않습니다.
 
 | `errorCode()` | 재현 조건과 대응 |
 | --- | --- |
 | `SESSION_EXPIRED` | 토큰이 없거나 세션이 만료됨. 관리자 로그인 안내 |
-| `ACCESS_DENIED` | 일반 회원이거나 관리자 권한이 회수됨. 권한 확인 안내 |
+| `ACCESS_DENIED` | 일반 로그인으로 발급한 토큰이거나 현재 관리자 권한이 없음. 관리자 로그인과 계정 권한 확인 안내 |
 | `INVALID_INPUT` | 회차 번호가 0 이하. 선택값 확인 |
 | `SCREENING_NOT_FOUND` | 존재하지 않거나 편성에서 제외된 회차. 날짜별 목록 재조회 |
 | `SERVER_ERROR`, `NETWORK_ERROR`, `REQUEST_TIMEOUT` | 서버 오류·연결 중단·시간 초과 시 다시 조회 안내 |

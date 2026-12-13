@@ -4,7 +4,7 @@ import java.util.List;
 
 // 영화 등록, 종영일 변경과 즉시 종영의 결과를 영화 번호 또는 거절 사유로 전달함
 public record AdminMovieSaveResult(
-        boolean success, Long movieId, AdminMovieErrorCode errorCode, List<ScreeningConflict> conflicts
+        boolean success, Long movieId, AdminErrorCode errorCode, List<ScreeningConflict> conflicts
 ) {
     // 저장 성공에만 영화 번호를 허용하고 확정 예매로 거절한 경우에만 회차 목록을 요구함
     public AdminMovieSaveResult {
@@ -12,7 +12,7 @@ public record AdminMovieSaveResult(
         boolean validId = movieId != null && movieId > 0;
         boolean invalidSuccess = success && (!validId || errorCode != null);
         boolean invalidFailure = !success && (movieId != null || errorCode == null);
-        boolean blocked = errorCode == AdminMovieErrorCode.ACTIVE_BOOKINGS;
+        boolean blocked = errorCode == AdminErrorCode.ACTIVE_BOOKINGS;
         boolean hasConflicts = !conflicts.isEmpty();
         boolean invalidConflicts = blocked != hasConflicts;
         boolean invalidResult = invalidSuccess || invalidFailure || invalidConflicts;
@@ -27,12 +27,12 @@ public record AdminMovieSaveResult(
     }
 
     // 확정 예매 충돌 이외의 거절 사유를 반환함
-    public static AdminMovieSaveResult failure(AdminMovieErrorCode errorCode) {
+    public static AdminMovieSaveResult failure(AdminErrorCode errorCode) {
         return new AdminMovieSaveResult(false, null, errorCode, List.of());
     }
 
     // 판매 기간을 변경할 수 없는 원인이 된 회차를 함께 반환함
     public static AdminMovieSaveResult blocked(List<ScreeningConflict> conflicts) {
-        return new AdminMovieSaveResult(false, null, AdminMovieErrorCode.ACTIVE_BOOKINGS, conflicts);
+        return new AdminMovieSaveResult(false, null, AdminErrorCode.ACTIVE_BOOKINGS, conflicts);
     }
 }

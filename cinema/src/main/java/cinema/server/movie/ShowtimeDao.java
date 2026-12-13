@@ -2,6 +2,7 @@ package cinema.server.movie;
 
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.server.db.DbConnection;
+import cinema.server.db.MovieSaleSql;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -33,16 +34,11 @@ final class ShowtimeDao {
                        ) AS occupied_seats
                 FROM screenings s
                 JOIN movies m ON m.id = s.movie_id
-                  AND s.removed_at IS NULL
-                  AND m.is_showing = TRUE
-                  AND m.release_date <= CURRENT_DATE
-                  AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE)
-                  AND DATE(s.starts_at) >= m.release_date
-                  AND (m.end_date IS NULL OR DATE(s.starts_at) <= m.end_date)
+                  AND %s
                 JOIN auditoriums a ON a.auditorium_id = s.auditorium_id
                 WHERE s.starts_at >= ?
                   AND s.starts_at < ?
-                """;
+                """.formatted(MovieSaleSql.SCREENING_ON_SALE);
 
         // 특정 영화를 고른 경우에만 영화 번호 조건을 추가함
         boolean hasMovieFilter = query.movieId() != null;
