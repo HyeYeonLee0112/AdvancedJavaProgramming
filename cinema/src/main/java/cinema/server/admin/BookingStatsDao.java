@@ -12,7 +12,7 @@ final class BookingStatsDao {
     // 누적 관객이 많은 순서로 정렬하고 동률이면 영화 번호가 작은 작품부터 반환함
     List<MovieRow> list(Connection connection) throws SQLException {
         // 좌석별 중복 집계를 피하고 편성에서 제외된 회차의 취소 기록도 포함하기 위해 예매를 기준으로 집계함
-        // 누적 관객만 회차 시작일과 종료 시각을 검사하고, 종영작과 예매가 없는 영화도 목록에 포함함
+        // 판매 기간을 나중에 수정해도 과거 실적이 유지되도록 종료한 회차의 확정 인원을 집계함
         String sql = """
                 WITH tickets AS (
                     SELECT s.movie_id, s.starts_at, b.status,
@@ -24,8 +24,6 @@ final class BookingStatsDao {
                 SELECT m.id, m.title,
                        SUM(CASE
                            WHEN t.status = 'ACTIVE'
-                            AND DATE(t.starts_at) >= m.release_date
-                            AND (m.end_date IS NULL OR DATE(t.starts_at) <= m.end_date)
                             AND TIMESTAMPADD(MINUTE, m.runtime_minutes, t.starts_at) <= CURRENT_TIMESTAMP
                            THEN t.people ELSE 0
                        END) AS audience,

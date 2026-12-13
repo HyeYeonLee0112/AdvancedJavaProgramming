@@ -92,7 +92,7 @@ public class AdminReportExample {
 
 | 값 | 기준 | 예제 합계 |
 | --- | --- | --- |
-| `audience()` | 상영 기간에 시작해 상영을 마친 확정 예매 기준 | 2명 |
+| `audience()` | 종료 시각에 도달한 회차의 확정 인원. 현재 개봉일·종영일로 과거 실적을 다시 거르지 않음 | 2명 |
 | `activeBookings()` | 예정 회차를 포함한 확정 예매 | 2건 |
 | `activePeople()` | 확정 예매의 관람 유형별 인원 합 | 5명 |
 | `cancellations()` | 취소된 예매 | 1건 |
@@ -138,7 +138,9 @@ if (loaded) {
 2. Run As → Java Application으로 실행합니다. 영화별 통계와 전체 합계 뒤에 `PASS S16`이 표시되면 성공입니다.
 3. 원본 예매와도 대조하려면 Program arguments에 `--db`를 추가하고 검사 프로그램에 서버와 같은 `CINEMA_DB_URL`, `CINEMA_DB_USER`, `CINEMA_DB_PASSWORD`를 설정합니다. 서버 응답과 원본 조회 사이에 예매나 취소가 발생하면 값이 달라질 수 있으므로 다른 작업이 없는 테스트 DB에서 실행합니다.
 
-`--db`는 예매 원본의 확정 건수·확정 인원·취소 건수를 대조합니다. 누적 관객은 상영 종료 시각에 따라 달라지므로 [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)의 5-2에서 종료 1초 전과 종료 정각을 따로 비교합니다.
+`--db`는 예매 원본의 확정 건수·확정 인원·취소 건수를 대조합니다.
+
+누적 관객은 [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)의 5-2 또는 `cinema.server.admin.BookingStatsHistoryCheck`로 검사합니다. 이 검사는 MySQL의 `CREATE TEMPORARY TABLES` 권한이 필요하며 해당 연결의 임시 테이블만 사용합니다. 자정을 넘긴 회차는 종료 1초 전 0명, 종료 정각 12명, 종영일을 회차 전날로 앞당긴 뒤에도 12명이어야 합니다.
 
 ## 오류 처리
 

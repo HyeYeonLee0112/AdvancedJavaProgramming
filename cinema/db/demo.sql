@@ -617,7 +617,7 @@ seed: BEGIN
       );
 
     -- 영화 13편에 각 1개씩 과거 회차를 만들고 관별로 날짜를 나눠 중복을 피함
-    -- 11~13번은 종영일보다 앞선 날에 시작하므로 통계의 누적 관객에 포함됨
+    -- 11~13번 종영작도 상영을 마친 회차의 확정 인원을 누적 관객에 포함함
     INSERT INTO screenings (movie_id, auditorium_id, starts_at)
     SELECT m.id, a.auditorium_id,
            TIMESTAMP(TIMESTAMPADD(DAY, -2 - FLOOR((m.id - 1) / 4), today),
@@ -798,11 +798,10 @@ WHERE starts_at >= CURRENT_DATE AND starts_at < CURRENT_DATE + INTERVAL 3 DAY
 GROUP BY DATE(starts_at)
 ORDER BY 상영일;
 
--- 관리자 통계 탭과 같은 기준으로 종영작까지 포함해 영화별 집계 결과를 보여 줌
+-- 현재 종영일은 영화 상태에만 사용하고 종료한 회차의 확정 인원은 계속 집계함
 SELECT m.title AS 영화,
        IF(m.is_showing AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE), '상영 중', '종영') AS 상태,
-       SUM(IF(b.status = 'ACTIVE' AND DATE(s.starts_at) >= m.release_date
-           AND (m.end_date IS NULL OR DATE(s.starts_at) <= m.end_date)
+       SUM(IF(b.status = 'ACTIVE'
            AND TIMESTAMPADD(MINUTE, m.runtime_minutes, s.starts_at) <= CURRENT_TIMESTAMP,
            b.general_count + b.youth_count + b.senior_count + b.preferential_count, 0)) AS 누적관객,
        COUNT(IF(b.status = 'ACTIVE', 1, NULL)) AS 확정건수,
@@ -815,8 +814,7 @@ GROUP BY m.id, m.title, m.is_showing, m.end_date
 ORDER BY 누적관객 DESC, m.id;
 
 -- 관리자 화면의 전체 합계를 예매 건별로 다시 집계함
-SELECT SUM(IF(b.status = 'ACTIVE' AND DATE(s.starts_at) >= m.release_date
-              AND (m.end_date IS NULL OR DATE(s.starts_at) <= m.end_date)
+SELECT SUM(IF(b.status = 'ACTIVE'
               AND TIMESTAMPADD(MINUTE, m.runtime_minutes, s.starts_at) <= CURRENT_TIMESTAMP,
               b.general_count + b.youth_count + b.senior_count + b.preferential_count, 0)) AS 누적관객,
        SUM(b.status = 'ACTIVE') AS 확정건수,
