@@ -432,22 +432,19 @@ public class HomePanel extends JPanel {
         cardsGrid.removeAll();
 
         List<MovieSummary> topMovies = movies.stream()
-                .limit(5)
+                .limit(10)
                 .collect(Collectors.toList());
 
         if (columns == 5) {
-            cardsGrid.setLayout(new GridLayout(1, 5, 14, 0));
-            cardsScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_NEVER);
+            cardsGrid.setLayout(new GridLayout(0, 5, 14, 14));
         } else {
             cardsGrid.setLayout(new GridLayout(0, 2, 14, 14));
-            cardsScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         }
+        cardsScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
 
         for (MovieSummary movie : topMovies) {
             JPanel card = createMovieCard(movie);
-            if (columns == 2) {
-                card.setPreferredSize(new Dimension(0, 290));
-            }
+            card.setPreferredSize(new Dimension(0, 380));
             cardsGrid.add(card);
         }
 
@@ -764,7 +761,7 @@ public class HomePanel extends JPanel {
 
         @Override
         public boolean getScrollableTracksViewportHeight() {
-            return currentColumns == 5; // 5열일 때는 창 세로에도 꽉 차게 같이 줄어듦
+            return false;
         }
     }
 
