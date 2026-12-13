@@ -4,7 +4,10 @@ import cinema.dto.admin.AdminMovieErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSaveResult;
 import cinema.dto.admin.RegisterMovieRequest;
+import cinema.dto.admin.ScreeningEdit;
+import cinema.dto.admin.ScreeningResult;
 import cinema.protocol.AdminMovieProtocol;
+import cinema.protocol.AdminScreeningProtocol;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -90,6 +93,66 @@ public final class SocketAdminClient implements AdminClient {
             return AdminMovieSaveResult.failure(AdminMovieErrorCode.NETWORK_ERROR);
         } catch (IllegalArgumentException | DateTimeException error) {
             return AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+        }
+    }
+
+    // 편성일을 보내 전체 상영관과 당일 회차를 조회함
+    @Override
+    public ScreeningResult listScreenings(String token, LocalDate day) {
+        return schedule(AdminScreeningProtocol.LIST, token, day, 0, null);
+    }
+
+    // 추가할 영화 번호와 편집 값을 전송함
+    @Override
+    public ScreeningResult createScreening(String token, long movieId, ScreeningEdit edit) {
+        return schedule(AdminScreeningProtocol.CREATE, token, null, movieId, edit);
+    }
+
+    // 편집 양식과 드래그 모두 원본 회차 번호와 변경할 위치를 전송함
+    @Override
+    public ScreeningResult updateScreening(String token, long screeningId, ScreeningEdit edit) {
+        return schedule(AdminScreeningProtocol.UPDATE, token, null, screeningId, edit);
+    }
+
+    // 삭제할 회차는 편집 값 없이 번호만 전송함
+    @Override
+    public ScreeningResult deleteScreening(String token, long screeningId) {
+        return schedule(AdminScreeningProtocol.DELETE, token, null, screeningId, null);
+    }
+
+    // 기존 관리자 연결 설정을 공유하고 저장 결과가 불분명한 연결 오류에는 자동 재시도를 하지 않음
+    private ScreeningResult schedule(
+            String command, String token, LocalDate day, long id, ScreeningEdit edit
+    ) {
+        // 전송에 필요한 날짜 또는 번호와 편집 값이 있는지 연결 전에 확인함
+        boolean listing = AdminScreeningProtocol.LIST.equals(command);
+        boolean needsEdit = AdminScreeningProtocol.CREATE.equals(command)
+                || AdminScreeningProtocol.UPDATE.equals(command);
+        boolean invalidTarget = listing ? day == null : id <= 0;
+        boolean invalidEdit = needsEdit && (edit == null || !edit.valid());
+        boolean invalid = invalidTarget || invalidEdit;
+        if (invalid) {
+            return ScreeningResult.failure("INVALID_INPUT");
+        }
+
+        try (var socket = new Socket()) {
+            var out = start(socket, command, token);
+            if (listing) {
+                out.writeUTF(day.toString());
+            } else {
+                out.writeLong(id);
+                if (needsEdit) {
+                    AdminScreeningProtocol.writeEdit(out, edit);
+                }
+            }
+            out.flush();
+            return AdminScreeningProtocol.read(new DataInputStream(socket.getInputStream()));
+        } catch (SocketTimeoutException timeout) {
+            return ScreeningResult.failure("REQUEST_TIMEOUT");
+        } catch (IOException error) {
+            return ScreeningResult.failure("NETWORK_ERROR");
+        } catch (DateTimeException | IllegalArgumentException malformed) {
+            return ScreeningResult.failure("SERVER_ERROR");
         }
     }
 }
