@@ -1,6 +1,6 @@
 package cinema.server.admin;
 
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieSaveResult;
 import cinema.protocol.AdminMovieProtocol;
 import java.io.DataInputStream;
@@ -33,11 +33,11 @@ public final class AdminMovieRequestHandler {
                 case AdminMovieProtocol.UPDATE ->
                         service.updateEndDate(token, in.readLong(), AdminMovieProtocol.readDate(in));
                 case AdminMovieProtocol.RETIRE -> service.retireMovie(token, in.readLong());
-                default -> AdminMovieSaveResult.failure(AdminMovieErrorCode.INVALID_INPUT);
+                default -> AdminMovieSaveResult.failure(AdminErrorCode.INVALID_INPUT);
             };
         } catch (DateTimeException malformed) {
             // 잘못 쓴 날짜가 종영일 미정으로 저장되는 것을 방지함
-            result = AdminMovieSaveResult.failure(AdminMovieErrorCode.INVALID_INPUT);
+            result = AdminMovieSaveResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         AdminMovieProtocol.writeSave(out, result);
     }

@@ -1,5 +1,6 @@
 package cinema.protocol;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.ScreeningCard;
 import cinema.dto.admin.ScreeningEdit;
 import cinema.dto.admin.ScreeningResult;
@@ -38,7 +39,7 @@ public final class AdminScreeningProtocol {
     // 시간 충돌로 저장이 거절된 경우에도 상대 회차를 표시할 수 있도록 목록까지 전송함
     public static void write(DataOutputStream out, ScreeningResult result) throws IOException {
         out.writeBoolean(result.success());
-        out.writeUTF(result.success() ? "" : result.errorCode());
+        out.writeUTF(result.success() ? "" : result.errorCode().name());
         out.writeLong(result.screeningId());
         out.writeInt(result.halls().size());
         for (Hall hall : result.halls()) {
@@ -62,13 +63,14 @@ public final class AdminScreeningProtocol {
     // 조회 성공 시 당일 시간표를, 시간 충돌 시 겹치는 회차 목록을 같은 순서로 복원함
     public static ScreeningResult read(DataInputStream in) throws IOException {
         boolean success = in.readBoolean();
-        String errorCode = in.readUTF();
+        String errorName = in.readUTF();
         long screeningId = in.readLong();
-        boolean inconsistent = success != errorCode.isEmpty();
+        boolean inconsistent = success != errorName.isEmpty();
         if (inconsistent) {
             throw new IllegalArgumentException("편성 처리 결과와 오류 코드가 일치하지 않습니다.");
         }
 
+        AdminErrorCode errorCode = success ? null : AdminErrorCode.valueOf(errorName);
         int hallCount = readCount(in);
         List<Hall> halls = new ArrayList<>();
         for (int i = 0; i < hallCount; i++) {
@@ -83,7 +85,7 @@ public final class AdminScreeningProtocol {
                     in.readBoolean(), in.readBoolean()
             ));
         }
-        return new ScreeningResult(success ? null : errorCode, screeningId, halls, cards);
+        return new ScreeningResult(errorCode, screeningId, halls, cards);
     }
 
     // 음수로 전달된 개수를 정상적인 빈 목록으로 처리하지 않도록 검사함

@@ -3,6 +3,7 @@ package cinema.server.admin;
 import cinema.client.transport.AdminClient;
 import cinema.client.transport.SocketAdminClient;
 import cinema.client.transport.SocketAuthClient;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.ScreeningStatusResult.Status;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.movie.SeatStatus;
@@ -26,12 +27,12 @@ public final class ScreeningStatusSocketCheck {
             checkSeats(status);
 
             var invalid = api.getScreeningBookingStatus(token, 0);
-            check("INVALID_INPUT".equals(invalid.errorCode()), "회차 번호 0 거절");
+            check(invalid.errorCode() == AdminErrorCode.INVALID_INPUT, "회차 번호 0 거절");
         } finally {
             auth.logout(token);
         }
         var rejected = api.getScreeningBookingStatus(token, id);
-        check("SESSION_EXPIRED".equals(rejected.errorCode()), "로그아웃 후 차단");
+        check(rejected.errorCode() == AdminErrorCode.SESSION_EXPIRED, "로그아웃 후 차단");
         System.out.println("PASS S15");
     }
 

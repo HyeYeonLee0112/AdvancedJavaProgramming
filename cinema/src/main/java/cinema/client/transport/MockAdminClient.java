@@ -1,6 +1,6 @@
 package cinema.client.transport;
 
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSaveResult;
 import cinema.dto.admin.AdminMovieSummary;
@@ -84,12 +84,12 @@ public final class MockAdminClient implements AdminClient {
     }
 
     // 토큰을 비우면 만료, 다른 값을 넣으면 권한 거절 화면을 확인할 수 있도록 함
-    private static AdminMovieErrorCode checkToken(String token) {
+    private static AdminErrorCode checkToken(String token) {
         boolean missing = token == null || token.isBlank();
         if (missing) {
-            return AdminMovieErrorCode.SESSION_EXPIRED;
+            return AdminErrorCode.SESSION_EXPIRED;
         }
-        return ADMIN_TOKEN.equals(token) ? null : AdminMovieErrorCode.ACCESS_DENIED;
+        return ADMIN_TOKEN.equals(token) ? null : AdminErrorCode.ACCESS_DENIED;
     }
 
     // 회차 선택과 통계에 사용하는 영화 번호를 같은 목록에서 제공함
@@ -109,11 +109,11 @@ public final class MockAdminClient implements AdminClient {
         var error = checkToken(token);
         boolean denied = error != null;
         if (denied) {
-            return ScreeningResult.failure(error.name());
+            return ScreeningResult.failure(error);
         }
         boolean missingDay = day == null;
         if (missingDay) {
-            return ScreeningResult.failure("INVALID_INPUT");
+            return ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         var cards = new ArrayList<ScreeningCard>();
         for (Status s : screenings) {
@@ -134,11 +134,11 @@ public final class MockAdminClient implements AdminClient {
         var error = checkToken(token);
         boolean denied = error != null;
         if (denied) {
-            return ScreeningStatusResult.failure(error.name());
+            return ScreeningStatusResult.failure(error);
         }
         boolean invalid = screeningId <= 0;
         if (invalid) {
-            return ScreeningStatusResult.failure("INVALID_INPUT");
+            return ScreeningStatusResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         for (Status status : screenings) {
             boolean selected = status.screeningId() == screeningId;
@@ -146,7 +146,7 @@ public final class MockAdminClient implements AdminClient {
                 return new ScreeningStatusResult(null, status);
             }
         }
-        return ScreeningStatusResult.failure("SCREENING_NOT_FOUND");
+        return ScreeningStatusResult.failure(AdminErrorCode.SCREENING_NOT_FOUND);
     }
 
     // 영화별 누적 관객 내림차순으로 정렬된 예시를 반환함
@@ -155,7 +155,7 @@ public final class MockAdminClient implements AdminClient {
         var error = checkToken(token);
         boolean denied = error != null;
         if (denied) {
-            return BookingStatsResult.failure(error.name());
+            return BookingStatsResult.failure(error);
         }
         return stats;
     }
@@ -163,36 +163,36 @@ public final class MockAdminClient implements AdminClient {
     // 읽기 전용 예시에서 영화 등록을 거절함
     @Override
     public AdminMovieSaveResult registerMovie(String token, RegisterMovieRequest request) {
-        return AdminMovieSaveResult.failure(AdminMovieErrorCode.ACCESS_DENIED);
+        return AdminMovieSaveResult.failure(AdminErrorCode.ACCESS_DENIED);
     }
 
     // 예시 영화의 종영일 변경을 거절함
     @Override
     public AdminMovieSaveResult updateEndDate(String token, long movieId, LocalDate endDate) {
-        return AdminMovieSaveResult.failure(AdminMovieErrorCode.ACCESS_DENIED);
+        return AdminMovieSaveResult.failure(AdminErrorCode.ACCESS_DENIED);
     }
 
     // 예시 영화의 즉시 종영을 거절함
     @Override
     public AdminMovieSaveResult retireMovie(String token, long movieId) {
-        return AdminMovieSaveResult.failure(AdminMovieErrorCode.ACCESS_DENIED);
+        return AdminMovieSaveResult.failure(AdminErrorCode.ACCESS_DENIED);
     }
 
     // 예시 시간표에 회차를 추가하지 않도록 거절함
     @Override
     public ScreeningResult createScreening(String token, long movieId, ScreeningEdit edit) {
-        return ScreeningResult.failure("ACCESS_DENIED");
+        return ScreeningResult.failure(AdminErrorCode.ACCESS_DENIED);
     }
 
     // 예시 회차의 이동과 편집을 거절함
     @Override
     public ScreeningResult updateScreening(String token, long screeningId, ScreeningEdit edit) {
-        return ScreeningResult.failure("ACCESS_DENIED");
+        return ScreeningResult.failure(AdminErrorCode.ACCESS_DENIED);
     }
 
     // 예시 회차 삭제를 거절함
     @Override
     public ScreeningResult deleteScreening(String token, long screeningId) {
-        return ScreeningResult.failure("ACCESS_DENIED");
+        return ScreeningResult.failure(AdminErrorCode.ACCESS_DENIED);
     }
 }

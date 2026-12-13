@@ -144,6 +144,8 @@ if (loaded) {
 
 ## 오류 처리
 
+영화 관리·상영 편성·예매 현황·통계의 `errorCode()`는 모두 [`AdminErrorCode`](../../cinema/src/main/java/cinema/dto/admin/AdminErrorCode.java)를 반환합니다. 성공하면 `null`이고, 실패하면 `result.errorCode() == AdminErrorCode.ACCESS_DENIED`처럼 비교합니다. 이전의 `AdminMovieErrorCode`와 문자열 비교 코드는 이 방식으로 바꿉니다. 소켓에서 주고받는 오류 이름과 전송 순서는 그대로입니다.
+
 먼저 `success()`를 확인합니다. 실패했을 때 `status()`는 비어 있고 통계의 `movies()`는 빈 목록입니다. 실패 시에는 이전 회차의 좌석도나 0건 통계를 표시하지 않습니다.
 
 | `errorCode()` | 재현 조건과 대응 |

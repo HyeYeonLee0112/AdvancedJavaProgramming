@@ -1,5 +1,6 @@
 package cinema.server.auth;
 
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.auth.AuthErrorCode;
 import cinema.dto.auth.LoginRequest;
 import cinema.dto.auth.LoginResult;
@@ -131,28 +132,28 @@ public final class AuthService {
     }
 
     // 유효한 관리자 로그인 세션과 DB의 현재 관리자 권한을 모두 요구함
-    public Optional<AuthErrorCode> requireAdmin(String token) {
+    public Optional<AdminErrorCode> requireAdmin(String token) {
         var session = sessions.findValid(token);
         boolean hasNoSession = session.isEmpty();
         if (hasNoSession) {
-            return Optional.of(AuthErrorCode.SESSION_EXPIRED);
+            return Optional.of(AdminErrorCode.SESSION_EXPIRED);
         }
 
         var current = session.orElseThrow();
         boolean isCustomerLogin = current.type() != SessionType.ADMIN;
         if (isCustomerLogin) {
-            return Optional.of(AuthErrorCode.ACCESS_DENIED);
+            return Optional.of(AdminErrorCode.ACCESS_DENIED);
         }
 
         try {
             // 토큰을 발급한 뒤 권한을 회수한 회원도 차단할 수 있도록 DB를 다시 확인함.
             boolean hasAdminRole = members.hasAdminRole(current.memberId());
             if (!hasAdminRole) {
-                return Optional.of(AuthErrorCode.ACCESS_DENIED);
+                return Optional.of(AdminErrorCode.ACCESS_DENIED);
             }
             return Optional.empty();
         } catch (SQLException | IllegalStateException error) {
-            return Optional.of(AuthErrorCode.SERVER_ERROR);
+            return Optional.of(AdminErrorCode.SERVER_ERROR);
         }
     }
 

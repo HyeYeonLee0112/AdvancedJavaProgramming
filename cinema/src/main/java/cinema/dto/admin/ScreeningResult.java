@@ -4,7 +4,7 @@ import java.util.List;
 
 // 관리자 시간표 조회와 편성 변경 결과로 회차 목록, 저장한 번호 또는 거절 사유를 전달함
 public record ScreeningResult(
-        String errorCode, long screeningId, List<Hall> halls, List<ScreeningCard> cards
+        AdminErrorCode errorCode, long screeningId, List<Hall> halls, List<ScreeningCard> cards
 ) {
     // 편성된 회차가 없는 관도 선택할 수 있도록 회차와 별도로 상영관 정보를 전달함
     public record Hall(long id, String name) {}
@@ -35,8 +35,8 @@ public record ScreeningResult(
     }
 
     // 편성 시간 충돌 이외의 거절 사유를 반환함
-    public static ScreeningResult failure(String error) {
-        boolean missingError = error == null || error.isBlank();
+    public static ScreeningResult failure(AdminErrorCode error) {
+        boolean missingError = error == null;
         if (missingError) {
             throw new IllegalArgumentException("실패 응답에는 오류 코드가 필요합니다.");
         }
@@ -45,6 +45,6 @@ public record ScreeningResult(
 
     // 겹친 영화와 상영관, 시간 범위를 확인할 수 있도록 충돌한 회차만 반환함
     public static ScreeningResult conflict(List<ScreeningCard> cards) {
-        return new ScreeningResult("TIME_CONFLICT", 0, List.of(), cards);
+        return new ScreeningResult(AdminErrorCode.TIME_CONFLICT, 0, List.of(), cards);
     }
 }

@@ -3,7 +3,7 @@ package cinema.server.admin;
 import cinema.client.transport.AdminClient;
 import cinema.client.transport.SocketAdminClient;
 import cinema.client.transport.SocketAuthClient;
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.BookingStatsResult;
 import cinema.dto.admin.BookingStatsResult.Counts;
 import cinema.dto.auth.LoginRequest;
@@ -39,7 +39,7 @@ public final class BookingStatsSocketCheck {
         }
 
         var rejected = api.getBookingStats(token);
-        check("SESSION_EXPIRED".equals(rejected.errorCode()), "로그아웃 후 통계 조회 차단");
+        check(rejected.errorCode() == AdminErrorCode.SESSION_EXPIRED, "로그아웃 후 통계 조회 차단");
         check(rejected.movies().isEmpty(), "로그아웃 후 영화별 통계 미전송");
         System.out.println("PASS S16");
     }
@@ -51,13 +51,13 @@ public final class BookingStatsSocketCheck {
         String token = customer.sessionToken();
         try {
             var stats = api.getBookingStats(token);
-            check("ACCESS_DENIED".equals(stats.errorCode()), "일반 로그인 토큰의 통계 조회 차단");
+            check(stats.errorCode() == AdminErrorCode.ACCESS_DENIED, "일반 로그인 토큰의 통계 조회 차단");
             check(stats.movies().isEmpty(), "일반 로그인 토큰에 통계 미전송");
-            check(api.listMovies(token).errorCode() == AdminMovieErrorCode.ACCESS_DENIED, "영화 관리 차단");
+            check(api.listMovies(token).errorCode() == AdminErrorCode.ACCESS_DENIED, "영화 관리 차단");
             var schedule = api.listScreenings(token, LocalDate.now());
-            check("ACCESS_DENIED".equals(schedule.errorCode()), "상영 편성 조회 차단");
+            check(schedule.errorCode() == AdminErrorCode.ACCESS_DENIED, "상영 편성 조회 차단");
             var status = api.getScreeningBookingStatus(token, 1L);
-            check("ACCESS_DENIED".equals(status.errorCode()), "회차 현황 조회 차단");
+            check(status.errorCode() == AdminErrorCode.ACCESS_DENIED, "회차 현황 조회 차단");
         } finally {
             auth.logout(token);
         }

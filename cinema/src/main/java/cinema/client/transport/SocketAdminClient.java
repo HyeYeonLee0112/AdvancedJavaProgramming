@@ -1,6 +1,6 @@
 package cinema.client.transport;
 
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSaveResult;
 import cinema.dto.admin.BookingStatsResult;
@@ -44,11 +44,11 @@ public final class SocketAdminClient implements AdminClient {
             start(socket, AdminMovieProtocol.LIST, token).flush();
             return AdminMovieProtocol.readList(new DataInputStream(socket.getInputStream()));
         } catch (SocketTimeoutException timeout) {
-            return AdminMovieListResult.failure(AdminMovieErrorCode.REQUEST_TIMEOUT);
+            return AdminMovieListResult.failure(AdminErrorCode.REQUEST_TIMEOUT);
         } catch (IOException error) {
-            return AdminMovieListResult.failure(AdminMovieErrorCode.NETWORK_ERROR);
+            return AdminMovieListResult.failure(AdminErrorCode.NETWORK_ERROR);
         } catch (IllegalArgumentException | DateTimeException error) {
-            return AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+            return AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -57,7 +57,7 @@ public final class SocketAdminClient implements AdminClient {
     public AdminMovieSaveResult registerMovie(String token, RegisterMovieRequest request) {
         boolean invalid = request == null || !request.isValid();
         if (invalid) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.INVALID_INPUT);
+            return AdminMovieSaveResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         return save(AdminMovieProtocol.REGISTER, token, request, 0, null);
     }
@@ -92,11 +92,11 @@ public final class SocketAdminClient implements AdminClient {
             out.flush();
             return AdminMovieProtocol.readSave(new DataInputStream(socket.getInputStream()));
         } catch (SocketTimeoutException timeout) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.REQUEST_TIMEOUT);
+            return AdminMovieSaveResult.failure(AdminErrorCode.REQUEST_TIMEOUT);
         } catch (IOException error) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.NETWORK_ERROR);
+            return AdminMovieSaveResult.failure(AdminErrorCode.NETWORK_ERROR);
         } catch (IllegalArgumentException | DateTimeException error) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+            return AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -136,7 +136,7 @@ public final class SocketAdminClient implements AdminClient {
         boolean invalidEdit = needsEdit && (edit == null || !edit.valid());
         boolean invalid = invalidTarget || invalidEdit;
         if (invalid) {
-            return ScreeningResult.failure("INVALID_INPUT");
+            return ScreeningResult.failure(AdminErrorCode.INVALID_INPUT);
         }
 
         try (var socket = new Socket()) {
@@ -152,11 +152,11 @@ public final class SocketAdminClient implements AdminClient {
             out.flush();
             return AdminScreeningProtocol.read(new DataInputStream(socket.getInputStream()));
         } catch (SocketTimeoutException timeout) {
-            return ScreeningResult.failure("REQUEST_TIMEOUT");
+            return ScreeningResult.failure(AdminErrorCode.REQUEST_TIMEOUT);
         } catch (IOException error) {
-            return ScreeningResult.failure("NETWORK_ERROR");
+            return ScreeningResult.failure(AdminErrorCode.NETWORK_ERROR);
         } catch (DateTimeException | IllegalArgumentException malformed) {
-            return ScreeningResult.failure("SERVER_ERROR");
+            return ScreeningResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -169,11 +169,11 @@ public final class SocketAdminClient implements AdminClient {
             out.flush();
             return ScreeningStatusProtocol.read(new DataInputStream(socket.getInputStream()));
         } catch (SocketTimeoutException timeout) {
-            return ScreeningStatusResult.failure("REQUEST_TIMEOUT");
+            return ScreeningStatusResult.failure(AdminErrorCode.REQUEST_TIMEOUT);
         } catch (IOException error) {
-            return ScreeningStatusResult.failure("NETWORK_ERROR");
+            return ScreeningStatusResult.failure(AdminErrorCode.NETWORK_ERROR);
         } catch (IllegalArgumentException | DateTimeException error) {
-            return ScreeningStatusResult.failure("SERVER_ERROR");
+            return ScreeningStatusResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -184,11 +184,11 @@ public final class SocketAdminClient implements AdminClient {
             start(socket, BookingStatsProtocol.COMMAND, sessionToken).flush();
             return BookingStatsProtocol.read(new DataInputStream(socket.getInputStream()));
         } catch (SocketTimeoutException timeout) {
-            return BookingStatsResult.failure("REQUEST_TIMEOUT");
+            return BookingStatsResult.failure(AdminErrorCode.REQUEST_TIMEOUT);
         } catch (IOException error) {
-            return BookingStatsResult.failure("NETWORK_ERROR");
+            return BookingStatsResult.failure(AdminErrorCode.NETWORK_ERROR);
         } catch (IllegalArgumentException malformed) {
-            return BookingStatsResult.failure("SERVER_ERROR");
+            return BookingStatsResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 }

@@ -1,6 +1,6 @@
 package cinema.server.admin;
 
-import cinema.dto.admin.AdminMovieErrorCode;
+import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.AdminMovieListResult;
 import cinema.dto.admin.AdminMovieSaveResult;
 import cinema.dto.admin.AdminMovieSummary;
@@ -29,26 +29,12 @@ public final class AdminMovieService {
         this.movies = movies;
     }
 
-    // 토큰이 유효해도 현재 권한을 다시 읽고 거절 사유를 영화 관리 오류로 변환함
-    private AdminMovieErrorCode checkAdmin(String token) {
-        var denied = auth.requireAdmin(token);
-        boolean allowed = denied.isEmpty();
-        if (allowed) {
-            return null;
-        }
-        return switch (denied.orElseThrow()) {
-            case ACCESS_DENIED -> AdminMovieErrorCode.ACCESS_DENIED;
-            case SESSION_EXPIRED -> AdminMovieErrorCode.SESSION_EXPIRED;
-            default -> AdminMovieErrorCode.SERVER_ERROR;
-        };
-    }
-
     // 조회한 각 행에 상영 상태를 붙여 관리자 목록을 구성함
     AdminMovieListResult listMovies(String token) {
-        var error = checkAdmin(token);
-        boolean denied = error != null;
-        if (denied) {
-            return AdminMovieListResult.failure(error);
+        var denied = auth.requireAdmin(token);
+        boolean rejected = denied.isPresent();
+        if (rejected) {
+            return AdminMovieListResult.failure(denied.orElseThrow());
         }
         try {
             List<AdminMovieSummary> results = new ArrayList<>();
@@ -59,7 +45,7 @@ public final class AdminMovieService {
             }
             return AdminMovieListResult.success(results);
         } catch (SQLException | IllegalStateException failure) {
-            return AdminMovieListResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+            return AdminMovieListResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -79,26 +65,26 @@ public final class AdminMovieService {
 
     // 올바른 등록 요청에서 새 영화 번호가 생성되면 저장을 확정함
     AdminMovieSaveResult registerMovie(String token, RegisterMovieRequest request) {
-        var error = checkAdmin(token);
-        boolean denied = error != null;
-        if (denied) {
-            return AdminMovieSaveResult.failure(error);
+        var denied = auth.requireAdmin(token);
+        boolean rejected = denied.isPresent();
+        if (rejected) {
+            return AdminMovieSaveResult.failure(denied.orElseThrow());
         }
         boolean invalid = request == null || !request.isValid();
         if (invalid) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.INVALID_INPUT);
+            return AdminMovieSaveResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         try (var transaction = TransactionManager.begin()) {
             long movieId = dao.insert(transaction.connection(), request);
             boolean created = movieId > 0;
             transaction.finish(created);
             if (!created) {
-                return AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                return AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
             }
             movies.invalidateMovie(movieId);
             return AdminMovieSaveResult.success(movieId);
         } catch (SQLException | IllegalStateException failure) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+            return AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -114,14 +100,14 @@ public final class AdminMovieService {
 
     // 두 변경 경로에서 권한 확인과 저장 절차를 공유함
     private AdminMovieSaveResult change(String token, long movieId, LocalDate endDate, boolean retire) {
-        var error = checkAdmin(token);
-        boolean denied = error != null;
-        if (denied) {
-            return AdminMovieSaveResult.failure(error);
+        var denied = auth.requireAdmin(token);
+        boolean rejected = denied.isPresent();
+        if (rejected) {
+            return AdminMovieSaveResult.failure(denied.orElseThrow());
         }
         boolean invalidId = movieId <= 0;
         if (invalidId) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.INVALID_INPUT);
+            return AdminMovieSaveResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         try (var transaction = TransactionManager.begin()) {
             var result = changeLocked(transaction.connection(), movieId, endDate, retire);
@@ -132,7 +118,7 @@ public final class AdminMovieService {
             }
             return result;
         } catch (SQLException | IllegalStateException failure) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+            return AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
         }
     }
 
@@ -144,11 +130,11 @@ public final class AdminMovieService {
         var old = dao.lockMovie(connection, movieId);
         boolean missing = old == null;
         if (missing) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.MOVIE_NOT_FOUND);
+            return AdminMovieSaveResult.failure(AdminErrorCode.MOVIE_NOT_FOUND);
         }
         boolean invalid = endDate != null && endDate.isBefore(old.releaseDate());
         if (invalid) {
-            return AdminMovieSaveResult.failure(AdminMovieErrorCode.INVALID_INPUT);
+            return AdminMovieSaveResult.failure(AdminErrorCode.INVALID_INPUT);
         }
         LocalDate nextEnd = retire ? old.endDate() : endDate;
         boolean enabled = old.enabled() && !retire;
@@ -174,6 +160,6 @@ public final class AdminMovieService {
         int count = dao.update(connection, movieId, nextEnd, enabled);
         boolean saved = count == 1;
         return saved ? AdminMovieSaveResult.success(movieId)
-                : AdminMovieSaveResult.failure(AdminMovieErrorCode.SERVER_ERROR);
+                : AdminMovieSaveResult.failure(AdminErrorCode.SERVER_ERROR);
     }
 }
