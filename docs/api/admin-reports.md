@@ -1,6 +1,6 @@
 # S15 회차별 예매 현황 · S16 통계
 
-화면에서는 `AdminClient`를 통해 조회합니다. 1차 작업에서는 `MockAdminClient`로 영화 선택부터 좌석도와 통계 표시까지 서버 없이 확인할 수 있습니다. 실제 앱의 관리자 로그인과 Swing 화면 연결은 변경하지 않습니다.
+S15 회차별 예매 현황은 `SocketAdminClient`로 실제 서버에서 조회할 수 있습니다. S16 통계는 아직 `MockAdminClient`로만 확인할 수 있습니다. 두 화면 모두 서버 없이 개발할 때는 기존 예제를 그대로 사용합니다.
 
 | 메서드 | 응답 | 호출 시점 |
 | --- | --- | --- |
@@ -95,27 +95,52 @@ public class AdminReportExample {
 | `activePeople()` | 확정 예매의 관람 유형별 인원 합 | 5명 |
 | `cancellations()` | 취소된 예매 | 1건 |
 
-## 오류 처리와 실제 서버 전환
+## S15 실제 서버 연결과 검사
 
 `cinema/src/main/java/cinema/client/transport/SocketAdminClient.java`
 
-기존 영화 관리와 편성은 실제 소켓을 사용하고 S15·S16의 새 메서드 두 개만 서버 연결 전임을 반환함.
+관리자 로그인에서 발급한 세션 토큰과 선택한 회차 번호를 서버에 보내고 인원과 좌석도를 함께 반환함.
+
+S14까지 적용한 DB에서 변경된 `ServerMain`을 실행합니다. S15 전용 SQL 설치는 없습니다. 관리자 로그인 후 영화·편성·현황 모두 같은 서버에서 조회합니다. 예제의 토큰과 고정 회차 번호는 사용하지 않습니다.
+
+```java
+// 로그인과 회차 선택을 마친 뒤 선택한 카드의 번호로 현황을 조회함
+AdminClient api = new SocketAdminClient();
+var result = api.getScreeningBookingStatus(login.sessionToken(), card.screeningId());
+boolean loaded = result.success();
+if (loaded) {
+    var status = result.status();
+    System.out.println(status.hall() + " 잔여 " + status.remaining());
+} else {
+    System.out.println(result.errorCode());
+}
+```
+
+서버는 `ADMIN_GET_SCREENING_BOOKING_STATUS` 요청마다 관리자 권한을 다시 확인합니다. 상영을 마쳤거나 종영한 영화의 회차도 조회할 수 있습니다. 편성에서 제외한 회차는 조회할 수 없습니다. 현황 조회는 고객의 판매 가능 여부를 변경하지 않습니다.
+
+`cinema/src/test/java/cinema/server/admin/ScreeningStatusSocketCheck.java`
+
+선택한 회차의 좌석 순서와 인원, 잔여석, 로그아웃 후 접근 거절을 확인함.
+
+1. 별도 테스트 DB를 연결한 서버에서 관리자 계정과 편성된 회차를 준비합니다.
+2. Eclipse의 Run Configurations → Environment에 테스트 관리자 `S13_EMAIL`, `S13_PASSWORD`와 실제 회차 번호 `SCREENING_ID`를 지정합니다.
+3. Run As → Java Application으로 실행합니다. 인원과 잔여석 출력 뒤 `PASS S15`가 나오면 성공입니다. 검사는 예매 데이터를 바꾸지 않습니다.
+
+## 오류 처리
 
 먼저 `success()`를 확인합니다. 실패했을 때 `status()`는 비어 있고 통계의 `movies()`는 빈 목록입니다. 실패 시에는 이전 회차의 좌석도나 0건 통계를 표시하지 않습니다.
 
 | `errorCode()` | 재현 조건과 대응 |
 | --- | --- |
-| `SESSION_EXPIRED` | 예제 조회에 빈 토큰 또는 null을 전달. 로그인 안내 |
-| `ACCESS_DENIED` | 예제에 다른 토큰을 전달. 관리자 권한 안내 |
+| `SESSION_EXPIRED` | 토큰이 없거나 세션이 만료됨. 관리자 로그인 안내 |
+| `ACCESS_DENIED` | 일반 회원이거나 관리자 권한이 회수됨. 권한 확인 안내 |
 | `INVALID_INPUT` | 회차 번호가 0 이하. 선택값 확인 |
-| `SCREENING_NOT_FOUND` | 예제에 없는 양수 번호. 날짜별 목록 재조회 |
-| `NOT_IMPLEMENTED` | 1차 작업의 실제 소켓 클라이언트에서 S15·S16 호출. 개발 중에는 예제 클라이언트 사용 |
-| `SERVER_ERROR`, `NETWORK_ERROR`, `REQUEST_TIMEOUT` | 실제 연결 이후 서버 오류·연결 중단·시간 초과 시 다시 조회 안내 |
-
-실제 명령을 연결한 뒤에는 `new SocketAdminClient()`와 관리자 로그인에서 발급한 세션 토큰을 함께 사용합니다. 예제의 고정 회차 번호는 실제 서버로 보내지 않습니다.
+| `SCREENING_NOT_FOUND` | 존재하지 않거나 편성에서 제외된 회차. 날짜별 목록 재조회 |
+| `NOT_IMPLEMENTED` | 실제 소켓 클라이언트에서 S16 통계 호출. 통계는 예제 클라이언트 사용 |
+| `SERVER_ERROR`, `NETWORK_ERROR`, `REQUEST_TIMEOUT` | 서버 오류·연결 중단·시간 초과 시 다시 조회 안내 |
 
 `cinema/src/test/java/cinema/client/check/AdminReportClientCheck.java`
 
-서버 없이 예제 응답과 미연결 상태를 검사함. Eclipse에서 Run As → Java Application으로 실행합니다.
+서버 없이 두 화면의 예제 응답과 S16 미연결 상태를 검사함. Eclipse에서 Run As → Java Application으로 실행합니다.
 
 관련 문서 · [S15 따라 하기](https://app.notion.com/p/435cadc494e081f2b6edee4583d7f5ab) · [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)
