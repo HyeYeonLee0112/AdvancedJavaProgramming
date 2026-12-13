@@ -12,11 +12,12 @@ final class QuoteShowtimeDao {
 
     // 상영 중인 영화의 회차를 조회하고 MySQL 시각을 기준으로 마감 여부를 판단함
     Optional<ShowtimeForQuote> findForQuote(long showtimeId) throws SQLException {
-        // 자정을 넘겨 종료해도 회차의 시작일을 기준으로 요금 조회 대상을 확인함
+        // 현재 편성된 회차만 요금을 조회하고 자정을 넘겨 끝나도 시작일로 상영 기간을 확인함
         String sql = """
                 SELECT s.starts_at, s.starts_at <= CURRENT_TIMESTAMP AS has_started
                 FROM screenings s
                 JOIN movies m ON m.id = s.movie_id
+                  AND s.removed_at IS NULL
                   AND m.is_showing = TRUE
                   AND m.release_date <= CURRENT_DATE
                   AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE)

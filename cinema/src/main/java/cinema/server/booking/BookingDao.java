@@ -234,11 +234,12 @@ final class BookingDao {
 
     // 회차 잠금 대기가 끝난 뒤 상영 상태와 DB 현재 시각을 확인함
     static ShowtimeDetails findShowingDetails(Connection connection, long showtimeId) throws SQLException {
-        // 회차를 잠근 뒤 최신 판매 기간을 다시 읽어 좌석 확보 이후의 종영일 변경도 반영함
+        // 기존 내역 조회와 달리 신규 예매는 좌석 확보 이후 편성에서 제외됐거나 판매가 끝난 회차를 거절함
         String sql = """
                 SELECT m.title, m.rating, m.runtime_minutes, a.name AS auditorium_name, CURRENT_TIMESTAMP AS db_now
                 FROM screenings s
                 JOIN movies m ON m.id = s.movie_id
+                  AND s.removed_at IS NULL
                   AND m.is_showing = TRUE
                   AND m.release_date <= CURRENT_DATE
                   AND (m.end_date IS NULL OR m.end_date >= CURRENT_DATE)
