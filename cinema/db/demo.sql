@@ -2,7 +2,7 @@
 -- 로컬 발표 전용 계정만 생성하며 평문 비밀번호는 저장소 밖에서 별도로 공유함
 -- 관람객 mina와 jake는 각각 mina@demo.test, jake@demo.test 계정으로 접속함
 -- 관리자는 admin@demo.test 계정으로 접속함
--- 기존 v2에서 재실행하면 최초 발급한 시연 계정 세 개만 갱신하고 예매 내역은 보존함
+-- 기존 v2에서 재실행하면 최초 발급한 시연 계정과 누락된 포스터 경로를 갱신하고 예매 내역은 보존함
 --
 -- ServerMain 실행 설정의 CINEMA_DB_URL에서 DB 이름만 cinema_demo_v2로 바꾸고 서버를 재시작함
 -- 기존 개발 DB와 이전 시연 DB는 건드리지 않으며 기존 회원이 직접 변경한 비밀번호는 덮어쓰지 않음
@@ -213,7 +213,7 @@ DEALLOCATE PREPARE movie_date_check_migration;
 
 -- 6~10번은 재상영작, 11~13번은 종영작으로 구성함
 -- 개봉일·종영일·평점과 정렬용 관객 수는 검색·정렬 시연을 위한 예시값임
--- 추가 작품은 Swing에 없는 이미지 대신 빈 참조값을 사용함
+-- 추가 작품의 포스터는 기존 시연 DB에도 적용할 수 있도록 초기 데이터 준비 후 연결함
 INSERT INTO movies (
     id, title, english_title, search_alias, genre, rating, runtime_minutes, synopsis,
     release_date, end_date, is_rerelease, is_showing, audience_count, score
@@ -764,7 +764,21 @@ DELIMITER ;
 CALL cinema_demo_v2.seed_presentation_5662350d();
 DROP PROCEDURE cinema_demo_v2.seed_presentation_5662350d;
 
-
+-- 기존에 지정한 포스터는 유지하고 영화 번호와 제목이 일치하는 작품의 빈 경로만 채움
+UPDATE cinema_demo_v2.movies
+SET poster_ref = CASE
+    WHEN id = 6 AND title = '인셉션' THEN '/movies/inception.jpg'
+    WHEN id = 7 AND title = '코코' THEN '/movies/coco.jpg'
+    WHEN id = 8 AND title = '극한직업' THEN '/movies/extreme-job.jpg'
+    WHEN id = 9 AND title = '너의 이름은.' THEN '/movies/your-name.jpg'
+    WHEN id = 10 AND title = '인터스텔라' THEN '/movies/interstellar.jpg'
+    WHEN id = 11 AND title = '기생충' THEN '/movies/parasite.jpg'
+    WHEN id = 12 AND title = '부산행' THEN '/movies/train-to-busan.jpg'
+    WHEN id = 13 AND title = '소울' THEN '/movies/soul.jpg'
+    ELSE poster_ref
+END
+WHERE id BETWEEN 6 AND 13
+  AND poster_ref = '';
 
 -- 관람객 두 명의 예매 영화 수와 관리자 권한을 확인함
 SELECT m.email, m.member_role, COUNT(DISTINCT CASE WHEN b.status = 'ACTIVE' THEN s.movie_id END) AS 예매영화수
