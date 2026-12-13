@@ -1,6 +1,6 @@
 # S15 회차별 예매 현황 · S16 통계
 
-S15 회차별 예매 현황은 `SocketAdminClient`로 실제 서버에서 조회할 수 있습니다. S16 통계는 아직 `MockAdminClient`로만 확인할 수 있습니다. 두 화면 모두 서버 없이 개발할 때는 기존 예제를 그대로 사용합니다.
+S15 회차별 예매 현황과 S16 전체·영화별 통계는 `SocketAdminClient`로 실제 서버에서 조회합니다. 두 화면 모두 서버 없이 개발할 때는 `MockAdminClient`를 사용합니다.
 
 | 메서드 | 응답 | 호출 시점 |
 | --- | --- | --- |
@@ -86,6 +86,8 @@ public class AdminReportExample {
 
 영화별 집계 목록을 보관하고 같은 목록의 합계를 계산함.
 
+통계 탭을 열거나 새로고침할 때 `SocketAdminClient`에서 `getBookingStats(login.sessionToken())`을 한 번 호출합니다. 관리자 로그인 토큰만 필요하며 S15에서 선택한 회차와 관람일은 보내지 않습니다.
+
 성공 시 `result.movies()`에서 각 영화의 `movieId()`, `title()`, `counts()`를 읽습니다. 누적 관객 내림차순이며 동률은 영화 번호 오름차순입니다. 종영작과 실적 0인 영화도 포함합니다. 상단에는 같은 응답의 `result.total()`을 사용합니다.
 
 | 값 | 기준 | 예제 합계 |
@@ -126,6 +128,18 @@ if (loaded) {
 2. Eclipse의 Run Configurations → Environment에 테스트 관리자 `S13_EMAIL`, `S13_PASSWORD`와 실제 회차 번호 `SCREENING_ID`를 지정합니다.
 3. Run As → Java Application으로 실행합니다. 인원과 잔여석 출력 뒤 `PASS S15`가 나오면 성공입니다. 검사는 예매 데이터를 바꾸지 않습니다.
 
+## S16 실제 서버 검사
+
+`cinema/src/test/java/cinema/server/admin/BookingStatsSocketCheck.java`
+
+영화별 정렬과 전체 합계, 로그아웃 뒤 접근 거절을 검사함. 선택한 회차 번호는 필요하지 않습니다.
+
+1. 별도 테스트 DB에 연결한 `ServerMain`을 실행합니다. Eclipse의 Run Configurations → Environment에 테스트 관리자 `S13_EMAIL`, `S13_PASSWORD`를 설정합니다.
+2. Run As → Java Application으로 실행합니다. 영화별 통계와 전체 합계 뒤에 `PASS S16`이 표시되면 성공입니다.
+3. 원본 예매와도 대조하려면 Program arguments에 `--db`를 추가하고 검사 프로그램에 서버와 같은 `CINEMA_DB_URL`, `CINEMA_DB_USER`, `CINEMA_DB_PASSWORD`를 설정합니다. 서버 응답과 원본 조회 사이에 예매나 취소가 발생하면 값이 달라질 수 있으므로 다른 작업이 없는 테스트 DB에서 실행합니다.
+
+`--db`는 예매 원본의 확정 건수·확정 인원·취소 건수를 대조합니다. 누적 관객은 상영 종료 시각에 따라 달라지므로 [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)의 5-2에서 종료 1초 전과 종료 정각을 따로 비교합니다.
+
 ## 오류 처리
 
 먼저 `success()`를 확인합니다. 실패했을 때 `status()`는 비어 있고 통계의 `movies()`는 빈 목록입니다. 실패 시에는 이전 회차의 좌석도나 0건 통계를 표시하지 않습니다.
@@ -136,11 +150,10 @@ if (loaded) {
 | `ACCESS_DENIED` | 일반 회원이거나 관리자 권한이 회수됨. 권한 확인 안내 |
 | `INVALID_INPUT` | 회차 번호가 0 이하. 선택값 확인 |
 | `SCREENING_NOT_FOUND` | 존재하지 않거나 편성에서 제외된 회차. 날짜별 목록 재조회 |
-| `NOT_IMPLEMENTED` | 실제 소켓 클라이언트에서 S16 통계 호출. 통계는 예제 클라이언트 사용 |
 | `SERVER_ERROR`, `NETWORK_ERROR`, `REQUEST_TIMEOUT` | 서버 오류·연결 중단·시간 초과 시 다시 조회 안내 |
 
 `cinema/src/test/java/cinema/client/check/AdminReportClientCheck.java`
 
-서버 없이 두 화면의 예제 응답과 S16 미연결 상태를 검사함. Eclipse에서 Run As → Java Application으로 실행합니다.
+서버 없이 두 화면의 예제 응답과 권한 거절을 검사함. Eclipse에서 Run As → Java Application으로 실행합니다.
 
 관련 문서 · [S15 따라 하기](https://app.notion.com/p/435cadc494e081f2b6edee4583d7f5ab) · [S16 따라 하기](https://app.notion.com/p/435cadc494e081c98d80db24c857fc17)

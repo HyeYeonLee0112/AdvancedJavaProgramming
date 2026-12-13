@@ -2,7 +2,6 @@ package cinema.client.check;
 
 import cinema.client.transport.AdminClient;
 import cinema.client.transport.MockAdminClient;
-import cinema.client.transport.SocketAdminClient;
 import cinema.dto.admin.BookingStatsResult;
 import cinema.dto.admin.BookingStatsResult.Counts;
 import cinema.dto.booking.AudienceCounts;
@@ -69,8 +68,8 @@ public final class AdminReportClientCheck {
         check("SCREENING_NOT_FOUND".equals(missing.errorCode()) && missing.status() == null, "없는 회차");
         check("SESSION_EXPIRED".equals(api.getBookingStats("").errorCode()), "세션 만료");
         check("ACCESS_DENIED".equals(api.getScreeningBookingStatus("customer", 101).errorCode()), "권한 거절");
-        AdminClient socket = new SocketAdminClient();
-        check("NOT_IMPLEMENTED".equals(socket.getBookingStats(token).errorCode()), "통계 연결 준비 중");
+        var denied = api.getBookingStats("customer");
+        check("ACCESS_DENIED".equals(denied.errorCode()) && denied.movies().isEmpty(), "통계 권한 거절");
     }
 
     // 실패한 확인 항목을 Eclipse 콘솔에 표시함

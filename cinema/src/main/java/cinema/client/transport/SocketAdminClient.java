@@ -10,6 +10,7 @@ import cinema.dto.admin.ScreeningResult;
 import cinema.dto.admin.ScreeningStatusResult;
 import cinema.protocol.AdminMovieProtocol;
 import cinema.protocol.AdminScreeningProtocol;
+import cinema.protocol.BookingStatsProtocol;
 import cinema.protocol.ScreeningStatusProtocol;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -20,7 +21,7 @@ import java.net.SocketTimeoutException;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 
-// 영화 관리와 편성, 회차 현황은 소켓으로 처리하고 통계는 서버 연결 준비 상태를 반환함
+// 관리자 영화 관리와 상영 편성, 회차 현황, 통계 요청을 소켓으로 전송하고 응답을 복원함
 public final class SocketAdminClient implements AdminClient {
     private static final InetSocketAddress SERVER_ADDRESS = new InetSocketAddress("127.0.0.1", 5100);
     private static final int CONNECT_TIMEOUT_MILLIS = 2000;
@@ -176,9 +177,18 @@ public final class SocketAdminClient implements AdminClient {
         }
     }
 
-    // S16 서버 명령을 연결하기 전까지 실제 집계가 0건인 경우와 구분함
+    // 전체 영화 통계이므로 회차나 날짜 없이 명령과 관리자 토큰만 전송함
     @Override
     public BookingStatsResult getBookingStats(String sessionToken) {
-        return BookingStatsResult.failure("NOT_IMPLEMENTED");
+        try (var socket = new Socket()) {
+            start(socket, BookingStatsProtocol.COMMAND, sessionToken).flush();
+            return BookingStatsProtocol.read(new DataInputStream(socket.getInputStream()));
+        } catch (SocketTimeoutException timeout) {
+            return BookingStatsResult.failure("REQUEST_TIMEOUT");
+        } catch (IOException error) {
+            return BookingStatsResult.failure("NETWORK_ERROR");
+        } catch (IllegalArgumentException malformed) {
+            return BookingStatsResult.failure("SERVER_ERROR");
+        }
     }
 }
