@@ -132,7 +132,7 @@ if (loaded) {
 
 `cinema/src/test/java/cinema/server/admin/BookingStatsSocketCheck.java`
 
-영화별 정렬과 전체 합계, 로그아웃 뒤 접근 거절을 검사함. 선택한 회차 번호는 필요하지 않습니다.
+같은 관리자 계정으로 일반 로그인과 관리자 로그인을 각각 수행합니다. 일반 로그인 토큰으로는 영화 관리·편성·회차 현황·통계 조회가 모두 거절되고, 관리자 로그인 토큰으로는 통계 조회가 성공하는지 검사합니다. 영화별 정렬과 전체 합계, 로그아웃 후 접근 차단도 확인합니다.
 
 1. 별도 테스트 DB에 연결한 `ServerMain`을 실행합니다. Eclipse의 Run Configurations → Environment에 테스트 관리자 `S13_EMAIL`, `S13_PASSWORD`를 설정합니다.
 2. Run As → Java Application으로 실행합니다. 영화별 통계와 전체 합계 뒤에 `PASS S16`이 표시되면 성공입니다.
@@ -147,7 +147,7 @@ if (loaded) {
 | `errorCode()` | 재현 조건과 대응 |
 | --- | --- |
 | `SESSION_EXPIRED` | 토큰이 없거나 세션이 만료됨. 관리자 로그인 안내 |
-| `ACCESS_DENIED` | 일반 회원이거나 관리자 권한이 회수됨. 권한 확인 안내 |
+| `ACCESS_DENIED` | 일반 로그인으로 발급한 토큰이거나 현재 관리자 권한이 없음. 관리자 로그인과 계정 권한 확인 안내 |
 | `INVALID_INPUT` | 회차 번호가 0 이하. 선택값 확인 |
 | `SCREENING_NOT_FOUND` | 존재하지 않거나 편성에서 제외된 회차. 날짜별 목록 재조회 |
 | `SERVER_ERROR`, `NETWORK_ERROR`, `REQUEST_TIMEOUT` | 서버 오류·연결 중단·시간 초과 시 다시 조회 안내 |
