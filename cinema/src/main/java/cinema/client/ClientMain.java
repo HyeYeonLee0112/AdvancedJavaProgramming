@@ -398,12 +398,6 @@ public class ClientMain extends JFrame {
                 bookingClient,
                 () -> sessionToken[0],
                 paymentResult -> {
-                    if (paymentResult.selection() != null && paymentResult.selection().showtime() != null) {
-                        seatPanelHolder[0].markSeatsBooked(
-                                paymentResult.selection().showtime().showtimeId(),
-                                paymentResult.selection().selectedSeats()
-                        );
-                    }
                     activeHoldId[0] = null;
                     bookingCompletePanel.setCompleteData(paymentResult);
                     showPage("COMPLETE");
@@ -474,8 +468,11 @@ public class ClientMain extends JFrame {
                 	ShowtimeSummary chosenShowtime = singlePanelHolder[0].getSelectedShowtime();
                     MovieSummary chosenMovie = singlePanelHolder[0].getSelectedMovie();
                     previousShowtimePage[0] = "MOVIE_SHOWTIME";
-                    seatPanel.loadShowtime(chosenMovie, chosenShowtime);
-                    showPage("SEAT");
+                    // 마감 등으로 첫 조회가 실패하면 이전 좌석 화면을 다시 열지 않도록 함
+                    boolean loaded = seatPanel.loadShowtime(chosenMovie, chosenShowtime);
+                    if (loaded) {
+                        showPage("SEAT");
+                    }
                 }
         );
         SingleMovieBookingPanel singleMovieBookingPanel = singlePanelHolder[0];
@@ -505,8 +502,11 @@ public class ClientMain extends JFrame {
                     ShowtimeSummary chosenShowtime = quickPanelHolder[0].getSelectedShowtime();
                     MovieSummary chosenMovie = quickPanelHolder[0].getSelectedMovie();
                     previousShowtimePage[0] = "BOOKING";
-                    seatPanel.loadShowtime(chosenMovie, chosenShowtime);
-                    showPage("SEAT");
+                    // 마감 등으로 첫 조회가 실패하면 이전 좌석 화면을 다시 열지 않도록 함
+                    boolean loaded = seatPanel.loadShowtime(chosenMovie, chosenShowtime);
+                    if (loaded) {
+                        showPage("SEAT");
+                    }
                 }
         );
         QuickBookingPanel quickBookingPanel = quickPanelHolder[0];
