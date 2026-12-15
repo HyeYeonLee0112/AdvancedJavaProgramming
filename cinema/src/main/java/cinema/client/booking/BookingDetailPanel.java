@@ -80,13 +80,8 @@ public class BookingDetailPanel extends JDialog {
         root.add(header, BorderLayout.NORTH);
 
         // 중앙 상세 정보 카드
-        JPanel card = new JPanel();
+        JPanel card = UI.createCardPanel(16, 18, 16, 18);
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBackground(Color.WHITE);
-        card.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(16, 18, 16, 18)
-        ));
 
         LocalDateTime startsAt = summary.startsAt();
         LocalDateTime endsAt = startsAt.plusMinutes(detail.runtimeMinutes());

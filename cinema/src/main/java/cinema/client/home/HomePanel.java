@@ -82,6 +82,7 @@ public class HomePanel extends JPanel {
     private static final int COMPACT_WIDTH_THRESHOLD = 680;
 
     private HeroBannerPanel heroBanner;
+    private JComboBox<String> quickMovieCombo;
     private JPanel cardsGrid;
     private JScrollPane cardsScrollPane;
     private int currentColumns = -1;
@@ -158,30 +159,15 @@ public class HomePanel extends JPanel {
     private JPanel createHeroBanner() {
         heroBanner = new HeroBannerPanel();
 
-        // 듄 - 치이카와 - 폴2 - 최종면접 - 라라랜드 순서로 배너 목록 구성
-        List<String> heroOrder = List.of("듄", "치이카와", "폴2", "최종면접", "라라랜드");
-        heroMovies.clear();
-        for (String keyword : heroOrder) {
-            movies.stream()
-                    .filter(m -> m.title() != null && m.title().contains(keyword))
-                    .findFirst()
-                    .ifPresent(heroMovies::add);
-        }
-        // 혹시 매칭되지 않은 영화가 있으면 뒤에 추가
-        for (MovieSummary m : movies) {
-            if (!heroMovies.contains(m)) {
-                heroMovies.add(m);
-            }
-        }
-
-        if (!heroMovies.isEmpty()) {
-            // 버튼 클릭 시 항상 현재 배너에 표시된 영화 기준으로 동작
-            heroBanner.getReserveButton().addActionListener(e -> {
-                MovieSummary current = heroMovies.get(currentHeroIndex);
+        heroBanner.getReserveButton().addActionListener(e -> {
+            if (!heroMovies.isEmpty()) {
+                MovieSummary current = heroMovies.get(currentHeroIndex % heroMovies.size());
                 triggerBookMovie(current);
-            });
-            heroBanner.getDetailButton().addActionListener(e -> {
-                MovieSummary current = heroMovies.get(currentHeroIndex);
+            }
+        });
+        heroBanner.getDetailButton().addActionListener(e -> {
+            if (!heroMovies.isEmpty()) {
+                MovieSummary current = heroMovies.get(currentHeroIndex % heroMovies.size());
                 MovieDetail detail = heroDetails.get(current.movieId());
                 if (detail == null && detailFetcher != null) {
                     detail = detailFetcher.apply(current);
@@ -190,24 +176,17 @@ public class HomePanel extends JPanel {
                     }
                 }
                 showHeroDetailDialog(current, heroSynopsis(detail));
-            });
-
-            // 줄거리와 배경 경로를 한 번의 상세 조회로 함께 불러옴
-            preloadHeroDetails();
-
-            // 첫 번째 영화(듄) 즉시 표시
-            applyHeroMovie(0);
-
-            // 5초마다 다음 영화로 자동 전환
-            if (heroMovies.size() > 1) {
-                heroSlideTimer = new Timer(5000, e -> {
-                    int nextIdx = (currentHeroIndex + 1) % heroMovies.size();
-                    applyHeroMovie(nextIdx);
-                });
-                heroSlideTimer.start();
             }
-        }
+        });
 
+        heroSlideTimer = new Timer(5000, e -> {
+            if (heroMovies.size() > 1) {
+                int nextIdx = (currentHeroIndex + 1) % heroMovies.size();
+                applyHeroMovie(nextIdx);
+            }
+        });
+
+        rebuildHeroMovies();
         return heroBanner;
     }
 
@@ -301,7 +280,7 @@ public class HomePanel extends JPanel {
         String[] movieTitles = movies.stream()
                 .map(MovieSummary::title)
                 .toArray(String[]::new);
-        JComboBox<String> movieCombo = new JComboBox<>(movieTitles);
+        quickMovieCombo = new JComboBox<>(movieTitles);
 
         // QuickBookingPanel과 동일한 Asia/Seoul 기준 오늘부터 3일 동적 생성
         ZoneId cinemaZone = ZoneId.of("Asia/Seoul");
@@ -331,7 +310,7 @@ public class HomePanel extends JPanel {
         gbc.gridx = 0;
         gbc.weightx = 0.46;
         gbc.insets = new Insets(0, 0, 0, 12);
-        centerFields.add(createLabeledCombo("영화", movieCombo), gbc);
+        centerFields.add(createLabeledCombo("영화", quickMovieCombo), gbc);
 
         gbc.gridx = 1;
         gbc.weightx = 0.30;
@@ -350,7 +329,7 @@ public class HomePanel extends JPanel {
         JButton searchBtn = createStyledButton("회차 조회", UI.COLOR_RED_BTN, Color.WHITE);
         searchBtn.setPreferredSize(new Dimension(100, 34));
         searchBtn.addActionListener(e -> {
-            int movieIdx = movieCombo.getSelectedIndex();
+            int movieIdx = quickMovieCombo.getSelectedIndex();
             int dateIdx = dateCombo.getSelectedIndex();
             int timeIdx = timeCombo.getSelectedIndex();
 
@@ -745,6 +724,55 @@ public class HomePanel extends JPanel {
         btn.setBorder(new LineBorder(borderColor, 1, true));
 
         return btn;
+    }
+    
+    public void updateMovies(List<MovieSummary> updatedMovies) {
+        this.movies.clear();
+        if (updatedMovies != null) {
+            this.movies.addAll(updatedMovies);
+        }
+        this.heroDetails.clear();
+
+        // 1. 빠른예매 영화 콤보박스 갱신
+        if (quickMovieCombo != null) {
+            String[] movieTitles = movies.stream()
+                    .map(MovieSummary::title)
+                    .toArray(String[]::new);
+            quickMovieCombo.setModel(new javax.swing.DefaultComboBoxModel<>(movieTitles));
+        }
+
+        // 2. 히어로 배너(추천상영작) 목록 갱신
+        rebuildHeroMovies();
+
+        // 3. 현재 상영작 카드 그리드 강제 재구성
+        int cols = (currentColumns > 0) ? currentColumns : 5;
+        currentColumns = -1;
+        rebuildMovieCards(cols);
+    }
+
+    private void rebuildHeroMovies() {
+        List<String> heroOrder = List.of("듄", "치이카와", "폴2", "최종면접", "라라랜드");
+        heroMovies.clear();
+        for (String keyword : heroOrder) {
+            movies.stream()
+                    .filter(m -> m.title() != null && m.title().contains(keyword))
+                    .findFirst()
+                    .ifPresent(heroMovies::add);
+        }
+        // 새로 추가된 영화들도 추천상영작 배너 순환에 포함
+        for (MovieSummary m : movies) {
+            if (!heroMovies.contains(m)) {
+                heroMovies.add(m);
+            }
+        }
+
+        if (!heroMovies.isEmpty()) {
+            preloadHeroDetails();
+            applyHeroMovie(0);
+            if (heroMovies.size() > 1 && heroSlideTimer != null && !heroSlideTimer.isRunning()) {
+                heroSlideTimer.start();
+            }
+        }
     }
 
     private static class ScrollablePagePanel extends JPanel implements Scrollable {

@@ -325,14 +325,9 @@ public class BookingConfirmPanel extends JPanel {
     }
 
     private JPanel createConfirmCard() {
-        JPanel card = new JPanel();
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBackground(Color.WHITE);
-        card.setPreferredSize(new Dimension(560, 550));
-        card.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(24, 28, 24, 28)
-        ));
+    	JPanel card = UI.createCardPanel(24, 28, 24, 28);
+    	card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+    	card.setPreferredSize(new Dimension(560, 550));
 
         // 1. 상단 영화 포스터 + 제목/메타
         JPanel movieHeader = new JPanel(new BorderLayout(16, 0));

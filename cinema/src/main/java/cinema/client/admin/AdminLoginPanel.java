@@ -38,7 +38,7 @@ public final class AdminLoginPanel extends JPanel {
     private final JPasswordField passwordField = new JPasswordField(26);
 
     private final JButton loginButton = new JButton("로그인");
-    private final JButton backButton = new JButton("예매 화면으로");
+    private final JButton backButton = new JButton("홈 화면으로");
     private final JTextArea message = new JTextArea(2, 26);
 
     public AdminLoginPanel(
@@ -55,8 +55,8 @@ public final class AdminLoginPanel extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
 
         // 중앙 흰색 카드 컨테이너 (LoginPanel 우측 카드와 동일한 스타일)
-        JPanel cardPanel = new JPanel(new GridBagLayout());
-        UI.addPanel(cardPanel, 430);
+        JPanel cardPanel = UI.createCardPanel(20, 20, 20, 20);
+        cardPanel.setLayout(new GridBagLayout());
         cardPanel.setPreferredSize(new Dimension(500, 430));
         cardPanel.setMinimumSize(new Dimension(500, 430));
         cardPanel.setMaximumSize(new Dimension(500, 430));
@@ -166,10 +166,10 @@ public final class AdminLoginPanel extends JPanel {
         }
 
         message.setText(switch (result.errorCode()) {
-            case ACCESS_DENIED -> "관리자 권한이 없는 계정이에요.";
-            case INVALID_CREDENTIALS -> "이메일 또는 비밀번호를 확인해 주세요.";
-            case INVALID_INPUT -> "이메일 형식과 비밀번호 길이(12~128자)를 확인해 주세요.";
-            case NETWORK_ERROR -> "서버에 연결할 수 없어요.";
+	        case ACCESS_DENIED -> "관리자 권한이 없는 계정이에요.";
+	        case INVALID_CREDENTIALS -> "이메일 또는 비밀번호를 확인해 주세요.";
+	        case INVALID_INPUT -> "이메일 형식과 비밀번호 길이(9~128자)를 확인해 주세요.";
+	        case NETWORK_ERROR -> "서버에 연결할 수 없어요.";
             case REQUEST_TIMEOUT -> "서버 응답이 늦어지고 있어요.";
             case SERVER_ERROR -> "서버에서 관리자 로그인을 처리하지 못했어요.";
             case null, default -> "관리자 로그인에 실패했어요.";

@@ -56,12 +56,13 @@ public final class AdminManageMovies extends JPanel {
             "전체 관람가", "12세 이상", "15세 이상", "청소년 관람불가"
     };
     private static final DateTimeFormatter CONFLICT_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-
+    
     private final AdminClient adminClient;
     private final Supplier<String> adminTokenSupplier;
     private final Consumer<String> onSelectTab;
     private final Runnable onAdminLogout;
     private final Runnable onSessionInvalid;
+    private final Runnable onMoviesChanged;
 
     private final List<AdminMovieSummary> movies = new ArrayList<>();
     private final Map<Long, List<ScreeningConflict>> cardConflicts = new LinkedHashMap<>();
@@ -90,12 +91,24 @@ public final class AdminManageMovies extends JPanel {
             Runnable onAdminLogout,
             Runnable onSessionInvalid
     ) {
+        this(adminClient, adminTokenSupplier, onSelectTab, onAdminLogout, onSessionInvalid, () -> {});
+    }
+
+    public AdminManageMovies(
+            AdminClient adminClient,
+            Supplier<String> adminTokenSupplier,
+            Consumer<String> onSelectTab,
+            Runnable onAdminLogout,
+            Runnable onSessionInvalid,
+            Runnable onMoviesChanged
+    ) {
         super(new BorderLayout(0, 16));
         this.adminClient = Objects.requireNonNull(adminClient, "adminClient");
         this.adminTokenSupplier = Objects.requireNonNull(adminTokenSupplier, "adminTokenSupplier");
         this.onSelectTab = Objects.requireNonNull(onSelectTab, "onSelectTab");
         this.onAdminLogout = Objects.requireNonNull(onAdminLogout, "onAdminLogout");
         this.onSessionInvalid = Objects.requireNonNull(onSessionInvalid, "onSessionInvalid");
+        this.onMoviesChanged = onMoviesChanged != null ? onMoviesChanged : () -> {};
 
         setBackground(UI.COLOR_BG);
         setBorder(new EmptyBorder(24, 40, 24, 40));
@@ -237,7 +250,7 @@ public final class AdminManageMovies extends JPanel {
     }
 
     private JPanel createLeftListCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new BorderLayout(0, 14));
 
         JLabel header = new JLabel("영화 목록");
@@ -493,6 +506,7 @@ public final class AdminManageMovies extends JPanel {
                     pendingEndDateInputs.remove(item.movieId());
                     JOptionPane.showMessageDialog(AdminManageMovies.this, "종영일을 저장했습니다.");
                     loadMovies();
+                    onMoviesChanged.run();
                     return;
                 }
 
@@ -564,6 +578,7 @@ public final class AdminManageMovies extends JPanel {
                     cardConflicts.remove(item.movieId());
                     JOptionPane.showMessageDialog(AdminManageMovies.this, "영화를 즉시 종영 처리했습니다.");
                     loadMovies();
+                    onMoviesChanged.run();
                     return;
                 }
 
@@ -600,7 +615,7 @@ public final class AdminManageMovies extends JPanel {
     }
 
     private JPanel createRightRegisterCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new BorderLayout(0, 14));
 
         JLabel header = new JLabel("영화 등록");
@@ -840,6 +855,7 @@ public final class AdminManageMovies extends JPanel {
 
                     JOptionPane.showMessageDialog(AdminManageMovies.this, "영화가 등록되었습니다.");
                     loadMovies();
+                    onMoviesChanged.run();
                     return;
                 }
 

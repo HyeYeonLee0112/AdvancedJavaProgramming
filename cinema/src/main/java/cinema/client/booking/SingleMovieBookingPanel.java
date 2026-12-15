@@ -219,12 +219,8 @@ public class SingleMovieBookingPanel extends JPanel {
     // =====================================================
 
     private JPanel createFilterBar() {
-        JPanel filterPanel = new JPanel(new BorderLayout());
-        filterPanel.setBackground(Color.WHITE);
-        filterPanel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(14, 18, 14, 18)
-        ));
+    	JPanel filterPanel = UI.createCardPanel(14, 18, 14, 18);
+    	filterPanel.setLayout(new BorderLayout());
 
         JPanel leftControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 0));
         leftControls.setOpaque(false);
@@ -332,12 +328,8 @@ public class SingleMovieBookingPanel extends JPanel {
     // =====================================================
 
     private JPanel createLeftMainArea() {
-        JPanel card = new JPanel(new BorderLayout(0, 18));
-        card.setBackground(Color.WHITE);
-        card.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(20, 22, 20, 22)
-        ));
+    	JPanel card = UI.createCardPanel();
+    	card.setLayout(new BorderLayout(0, 18));
 
         // 상단: 영화 정보 (포스터 + 제목/메타/한줄줄거리)
         JPanel movieInfoHeader = new JPanel(new BorderLayout(18, 0));
@@ -419,13 +411,9 @@ public class SingleMovieBookingPanel extends JPanel {
     // =====================================================
 
     private JPanel createSelectionArea() {
-        JPanel panel = new JPanel(new BorderLayout(0, 14));
-        panel.setBackground(Color.WHITE);
-        panel.setPreferredSize(new Dimension(235, 0));
-        panel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(18, 16, 16, 16)
-        ));
+    	JPanel panel = UI.createCardPanel(18, 16, 16, 16);
+    	panel.setLayout(new BorderLayout(0, 14));
+    	panel.setPreferredSize(new Dimension(235, 0));
 
         JPanel content = new JPanel();
         content.setOpaque(false);
@@ -918,6 +906,28 @@ public class SingleMovieBookingPanel extends JPanel {
         });
 
         return button;
+    }
+    
+    public void updateMovies(List<MovieSummary> updatedMovies) {
+        long prevSelectedId = (selectedMovie != null) ? selectedMovie.movieId() : -1L;
+
+        this.movies.clear();
+        if (updatedMovies != null) {
+            this.movies.addAll(updatedMovies);
+        }
+        this.movieDetails.clear();
+
+        if (movieComboBox != null) {
+            movieComboBox.setModel(new DefaultComboBoxModel<>(this.movies.toArray(new MovieSummary[0])));
+        }
+
+        if (!this.movies.isEmpty()) {
+            MovieSummary nextSelected = this.movies.stream()
+                    .filter(m -> m.movieId() == prevSelectedId)
+                    .findFirst()
+                    .orElse(this.movies.get(0));
+            selectMovie(nextSelected);
+        }
     }
 
     private static String errorMessage(MovieErrorCode error) {

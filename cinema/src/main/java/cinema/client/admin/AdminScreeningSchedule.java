@@ -153,10 +153,12 @@ public final class AdminScreeningSchedule extends JPanel {
     private final List<Hall> halls = new ArrayList<>();
     private final List<ScreeningCard> cards = new ArrayList<>();
 
-    private LocalDate selectedDate = LocalDate.of(2026, 12, 13);
+    private LocalDate selectedDate = LocalDate.now();
     private boolean groupByAuditorium = false;
     private ScreeningCard editingCard = null;
     private boolean isSavingOrDeleting = false;
+    private boolean isLoadingSchedules = false;
+    private String tableEmptyMessage = "해당 편성일에 등록된 상영 회차가 없습니다.";
     private final AtomicLong latestLoadSeq = new AtomicLong(0L);
 
     // 상단 시간표 카드 컴포넌트
@@ -229,6 +231,13 @@ public final class AdminScreeningSchedule extends JPanel {
         }
 
         final long reqSeq = latestLoadSeq.incrementAndGet();
+        isLoadingSchedules = true;
+        cards.clear();
+        editingCard = null;
+        tableEmptyMessage = targetDate + " 상영 시간표를 불러오는 중입니다...";
+        updateFormModeUI();
+        setActionButtonsEnabled(false);
+        refreshScheduleTable();
 
         new SwingWorker<LoadBundle, Void>() {
             @Override
@@ -244,6 +253,9 @@ public final class AdminScreeningSchedule extends JPanel {
                 if (reqSeq != latestLoadSeq.get()) {
                     return;
                 }
+
+                isLoadingSchedules = false;
+                setActionButtonsEnabled(!isSavingOrDeleting);
 
                 LoadBundle bundle;
                 try {
@@ -262,9 +274,13 @@ public final class AdminScreeningSchedule extends JPanel {
                 }
 
                 if (!bundle.screeningResult.success()) {
+                    tableEmptyMessage = targetDate + " 상영 시간표를 불러오지 못했습니다. 편성일을 다시 확인하거나 탭을 눌러 재조회해 주세요.";
+                    refreshScheduleTable();
                     handleScreeningError(bundle.screeningResult.errorCode(), "상영 시간표를 불러오지 못했습니다.");
                     return;
                 }
+
+                tableEmptyMessage = "해당 편성일에 등록된 상영 회차가 없습니다.";
 
                 if (bundle.movieListResult.success()) {
                     allMovieOptions.clear();
@@ -429,7 +445,7 @@ public final class AdminScreeningSchedule extends JPanel {
     }
 
     private JScrollPane createScrollableBody() {
-        JPanel body = new JPanel();
+        JPanel body = new ScrollableBodyPanel();
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
         body.setOpaque(false);
 
@@ -451,8 +467,37 @@ public final class AdminScreeningSchedule extends JPanel {
         return scroll;
     }
 
+    private static final class ScrollableBodyPanel extends JPanel implements javax.swing.Scrollable {
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return super.getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(java.awt.Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(java.awt.Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(visibleRect.height - 16, 16);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+
+
     private JPanel createScheduleTableCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new BorderLayout(0, 14));
 
         // 상단 헤더
@@ -616,7 +661,7 @@ public final class AdminScreeningSchedule extends JPanel {
             emptyBox.setBorder(new CompoundBorder(
                     new LineBorder(UI.COLOR_BORDER, 1, true),
                     new EmptyBorder(32, 16, 32, 16)));
-            JLabel emptyMsg = new JLabel("해당 편성일에 등록된 상영 회차가 없습니다.", SwingConstants.CENTER);
+            JLabel emptyMsg = new JLabel(tableEmptyMessage, SwingConstants.CENTER);
             emptyMsg.setFont(UI.FONT_BODY);
             emptyMsg.setForeground(UI.COLOR_TEXT_SUB);
             emptyBox.add(emptyMsg, BorderLayout.CENTER);
@@ -660,14 +705,20 @@ public final class AdminScreeningSchedule extends JPanel {
 
         // 1. 테이블 헤더 행
         gbc.gridx = 0;
-        gbc.weightx = 0.22;
-        grid.add(createHeaderCell(groupByAuditorium ? "상영관" : "영화", true), gbc);
+        gbc.weightx = 0.0;
+        JPanel firstHeader = createHeaderCell(groupByAuditorium ? "상영관" : "영화", true);
+        firstHeader.setPreferredSize(new Dimension(170, 38));
+        firstHeader.setMinimumSize(new Dimension(170, 38));
+        grid.add(firstHeader, gbc);
 
-        double timeColWeight = 0.78 / Math.max(1, timeColumns.size());
+        int colWidth = 150;
         for (int c = 0; c < timeColumns.size(); c++) {
             gbc.gridx = c + 1;
-            gbc.weightx = timeColWeight;
-            grid.add(createHeaderCell(timeColumns.get(c).format(TIME_FMT), false), gbc);
+            gbc.weightx = 1.0;
+            JPanel timeHeader = createHeaderCell(timeColumns.get(c).format(TIME_FMT), false);
+            timeHeader.setPreferredSize(new Dimension(colWidth, 38));
+            timeHeader.setMinimumSize(new Dimension(colWidth, 38));
+            grid.add(timeHeader, gbc);
         }
 
         // 2. 데이터 행
@@ -678,8 +729,11 @@ public final class AdminScreeningSchedule extends JPanel {
             gbc.gridy = rowIdx;
 
             gbc.gridx = 0;
-            gbc.weightx = 0.22;
-            grid.add(createRowTitleCell(entry.getKey().label(), isLastRow), gbc);
+            gbc.weightx = 0.0;
+            JPanel rowTitleCell = createRowTitleCell(entry.getKey().label(), isLastRow);
+            rowTitleCell.setPreferredSize(new Dimension(170, rowTitleCell.getPreferredSize().height));
+            rowTitleCell.setMinimumSize(new Dimension(170, 56));
+            grid.add(rowTitleCell, gbc);
 
             for (int c = 0; c < timeColumns.size(); c++) {
                 LocalTime colTime = timeColumns.get(c);
@@ -691,15 +745,30 @@ public final class AdminScreeningSchedule extends JPanel {
                 }
 
                 gbc.gridx = c + 1;
-                gbc.weightx = timeColWeight;
-                grid.add(createTimeSlotCell(matched, isLastRow), gbc);
+                gbc.weightx = 1.0;
+                JPanel slotCell = createTimeSlotCell(matched, isLastRow);
+                slotCell.setMinimumSize(new Dimension(colWidth, 56));
+                grid.add(slotCell, gbc);
             }
             rowIdx++;
         }
 
-        tableWrapper.add(grid, BorderLayout.CENTER);
+        JScrollPane tableScroll = new JScrollPane(grid);
+        tableScroll.setBorder(null);
+        tableScroll.setBackground(Color.WHITE);
+        tableScroll.getViewport().setBackground(Color.WHITE);
+        tableScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        tableScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_NEVER);
+        tableScroll.getHorizontalScrollBar().setUnitIncrement(20);
+
+        tableWrapper.add(tableScroll, BorderLayout.CENTER);
         tableWrapper.revalidate();
         tableWrapper.repaint();
+        
+        if (tableWrapper.getParent() instanceof JPanel cardPanel) {
+            cardPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, cardPanel.getPreferredSize().height));
+            cardPanel.revalidate();
+        }
     }
 
     private JPanel createHeaderCell(String text, boolean isFirstCol) {
@@ -828,7 +897,11 @@ public final class AdminScreeningSchedule extends JPanel {
                 new LineBorder(UI.COLOR_BORDER, 1, true),
                 new EmptyBorder(2, 7, 2, 7)
         ));
-        editBtn.addActionListener(e -> enterEditMode(card));
+        editBtn.addActionListener(e -> {
+            if (!isLoadingSchedules && card.start().toLocalDate().equals(selectedDate)) {
+                enterEditMode(card);
+            }
+        });
 
         rightTop.add(editBtn);
         block.add(rightTop, BorderLayout.EAST);
@@ -839,6 +912,9 @@ public final class AdminScreeningSchedule extends JPanel {
         MouseAdapter openStatusListener = new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
+                if (isLoadingSchedules || !card.start().toLocalDate().equals(selectedDate)) {
+                    return;
+                }
                 onOpenBookingStatus.accept(new SelectedScreeningRef(
                         card.screeningId(),
                         card.movieId(),
@@ -854,7 +930,7 @@ public final class AdminScreeningSchedule extends JPanel {
     }
 
     private JPanel createScheduleFormCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new BorderLayout(0, 14));
 
         formHeaderLabel.setFont(new Font(UI.FONT, Font.BOLD, 16));
@@ -865,42 +941,28 @@ public final class AdminScreeningSchedule extends JPanel {
         centerBox.setLayout(new BoxLayout(centerBox, BoxLayout.Y_AXIS));
         centerBox.setOpaque(false);
 
-        JPanel fieldsRow = new JPanel(new GridBagLayout());
+        JPanel fieldsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         fieldsRow.setOpaque(false);
         fieldsRow.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridy = 0;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.NORTHWEST;
-
-        // 1) 영화
-        gbc.gridx = 0;
-        gbc.weightx = 0.36;
-        gbc.insets = new Insets(0, 0, 0, 10);
+        // 1) 영화 (고정 너비 240)
         movieCombo.setFont(new Font(UI.FONT, Font.PLAIN, 12));
         movieCombo.setBackground(Color.WHITE);
-        movieCombo.setPreferredSize(new Dimension(120, 36));
+        setFixedSize(movieCombo, 240, 36);
         movieCombo.addActionListener(e -> updateCalculatedEndTime());
-        fieldsRow.add(wrapLabeledControl("영화", movieCombo), gbc);
+        fieldsRow.add(wrapLabeledControl("영화", movieCombo));
 
-        // 2) 상영관
-        gbc.gridx = 1;
-        gbc.weightx = 0.22;
-        gbc.insets = new Insets(0, 0, 0, 10);
+        // 2) 상영관 (고정 너비 120)
         auditoriumCombo.setFont(new Font(UI.FONT, Font.PLAIN, 12));
         auditoriumCombo.setBackground(Color.WHITE);
-        auditoriumCombo.setPreferredSize(new Dimension(90, 36));
-        fieldsRow.add(wrapLabeledControl("상영관", auditoriumCombo), gbc);
+        setFixedSize(auditoriumCombo, 120, 36);
+        fieldsRow.add(wrapLabeledControl("상영관", auditoriumCombo));
 
-        // 3) 시작 시각
-        gbc.gridx = 2;
-        gbc.weightx = 0.21;
-        gbc.insets = new Insets(0, 0, 0, 10);
+        // 3) 시작 시각 (고정 너비 130)
         startTimeField.setFont(new Font(UI.FONT, Font.PLAIN, 12));
         startTimeField.putClientProperty("FlatLaf.style", "arc: 8");
         startTimeField.putClientProperty("JTextField.placeholderText", "예: 14:30");
-        startTimeField.setPreferredSize(new Dimension(90, 36));
+        setFixedSize(startTimeField, 130, 36);
         startTimeField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -917,28 +979,25 @@ public final class AdminScreeningSchedule extends JPanel {
                 updateCalculatedEndTime();
             }
         });
-        fieldsRow.add(wrapLabeledControl("시작 시각", startTimeField), gbc);
+        fieldsRow.add(wrapLabeledControl("시작 시각", startTimeField));
 
-        // 4) 종료 시각 (미리보기)
-        gbc.gridx = 3;
-        gbc.weightx = 0.21;
-        gbc.insets = new Insets(0, 0, 0, 0);
+        // 4) 종료 시각 미리보기 (고정 너비 170)
         JPanel endBox = new JPanel(new BorderLayout());
         endBox.setBackground(UI.COLOR_READONLY_BG);
         endBox.putClientProperty("FlatLaf.style", "arc: 8");
-        endBox.setPreferredSize(new Dimension(110, 36));
+        setFixedSize(endBox, 170, 36);
         endBox.setBorder(new EmptyBorder(0, 12, 0, 12));
 
         endTimeDisplayLabel.setFont(new Font(UI.FONT, Font.PLAIN, 12));
         endTimeDisplayLabel.setForeground(UI.COLOR_TEXT_SUB);
         endTimeDisplayLabel.setHorizontalAlignment(SwingConstants.CENTER);
         endBox.add(endTimeDisplayLabel, BorderLayout.CENTER);
-        fieldsRow.add(wrapLabeledControl("종료 시각", endBox), gbc);
+        fieldsRow.add(wrapLabeledControl("종료 시각", endBox));
 
         centerBox.add(fieldsRow);
         centerBox.add(Box.createVerticalStrut(14));
 
-        // 하단 버튼 행
+        // 하단 버튼 행 (기존과 동일)
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         btnRow.setOpaque(false);
         btnRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -979,6 +1038,14 @@ public final class AdminScreeningSchedule extends JPanel {
         card.add(centerBox, BorderLayout.CENTER);
         return card;
     }
+
+    private static void setFixedSize(Component comp, int width, int height) {
+        Dimension size = new Dimension(width, height);
+        comp.setPreferredSize(size);
+        comp.setMinimumSize(size);
+        comp.setMaximumSize(size);
+    }
+
 
     private JPanel wrapLabeledControl(String labelText, Component control) {
         JPanel col = new JPanel(new BorderLayout(0, 6));
@@ -1062,7 +1129,7 @@ public final class AdminScreeningSchedule extends JPanel {
     }
 
     private void handleSaveSchedule() {
-        if (isSavingOrDeleting) {
+    	if (isSavingOrDeleting || isLoadingSchedules) {
             return;
         }
 
@@ -1308,16 +1375,16 @@ public final class AdminScreeningSchedule extends JPanel {
         JOptionPane.showMessageDialog(this, msg, "요청 실패", JOptionPane.WARNING_MESSAGE);
     }
 
-    private JPanel createWhiteCardPanel() {
-        JPanel panel = new JPanel();
-        panel.setBackground(Color.WHITE);
-        panel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1),
-                new EmptyBorder(20, 22, 20, 22)
-        ));
-        panel.putClientProperty("FlatLaf.style", "arc: 16");
-        return panel;
-    }
+//    private JPanel createWhiteCardPanel() {
+//        JPanel panel = new JPanel();
+//        panel.setBackground(Color.WHITE);
+//        panel.setBorder(new CompoundBorder(
+//                new LineBorder(UI.COLOR_BORDER, 1),
+//                new EmptyBorder(20, 22, 20, 22)
+//        ));
+//        panel.putClientProperty("FlatLaf.style", "arc: 16");
+//        return panel;
+//    }
 
     private void styleToggleButton(JButton btn) {
         btn.setFocusPainted(false);
