@@ -160,7 +160,8 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
     // 회차 선택 화면에서 호출하며 첫 조회가 성공해야 좌석 화면으로 이동하도록 결과를 반환함
     public boolean loadShowtime(MovieSummary movie, ShowtimeSummary showtime) {
         stopSubscription();
-        if (showtime == null) {
+        boolean missingShowtime = showtime == null;
+        if (missingShowtime) {
             currentShowtime = null;
             return false;
         }
@@ -176,7 +177,8 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
         seatLimitWarningLabel.setText("");
 
         // 우측 영화/회차 기본 정보 반영
-        if (movie != null) {
+        boolean hasMovie = movie != null;
+        if (hasMovie) {
             sideTitleLabel.setText(movie.title());
             setScaledPoster(sidePosterLabel, movie.posterRef(), 64, 92);
         } else {
@@ -188,9 +190,11 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
         sideTimeHallLabel.setText(
                 showtime.startsAt().format(TIME_FORMAT) + "  /  " + showtime.auditoriumName()
         );
-        if (!loadSeatMap(showtime.showtimeId())) {
+        boolean initialLoadFailed = !loadSeatMap(showtime.showtimeId());
+        if (initialLoadFailed) {
             currentShowtime = null;
-            if (onBackToShowtimes != null) {
+            boolean canReturnToShowtimes = onBackToShowtimes != null;
+            if (canReturnToShowtimes) {
                 onBackToShowtimes.run();
             }
             return false;
@@ -213,7 +217,8 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
     private void stopSubscription() {
         SeatSubscription previous = subscription;
         subscription = null;
-        if (previous != null) {
+        boolean hasPreviousSubscription = previous != null;
+        if (hasPreviousSubscription) {
             previous.close();
         }
     }
@@ -236,10 +241,12 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
         if (outdated) {
             return;
         }
-        if (!result.success()) {
+        boolean refreshFailed = !result.success();
+        if (refreshFailed) {
             stopSubscription();
             JOptionPane.showMessageDialog(this, toSeatMapErrorMessage(result.errorCode()));
-            if (onBackToShowtimes != null) {
+            boolean canReturnToShowtimes = onBackToShowtimes != null;
+            if (canReturnToShowtimes) {
                 onBackToShowtimes.run();
             }
             return;
@@ -250,7 +257,8 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
     // 첫 진입과 결제 충돌 복귀 시 기존 조회 방식으로 좌석표를 읽음
     private boolean loadSeatMap(long showtimeId) {
         SeatMapResult result = movieClient.getSeatMap(showtimeId);
-        if (!result.success()) {
+        boolean loadFailed = !result.success();
+        if (loadFailed) {
             JOptionPane.showMessageDialog(
                     this,
                     toSeatMapErrorMessage(result.errorCode()),
@@ -272,7 +280,8 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
         for (SeatInfo seat : result.seats()) {
             seatIdByCode.put(seat.seatName(), seat.seatId());
             seatCodeById.put(seat.seatId(), seat.seatName());
-            if (!seat.available()) {
+            boolean occupied = !seat.available();
+            if (occupied) {
                 occupiedSeats.add(seat.seatName());
             }
         }
@@ -297,7 +306,8 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
             styleSeatButton(button, busy, selected);
         }
         updateAllStates();
-        if (!removed.isEmpty()) {
+        boolean selectionChanged = !removed.isEmpty();
+        if (selectionChanged) {
             seatLimitWarningLabel.setText(String.join(", ", removed)
                     + " 좌석을 선택할 수 없어 해제했습니다.");
         }

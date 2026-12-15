@@ -45,7 +45,8 @@ public final class SeatSubscription implements AutoCloseable {
         while (!closed) {
             try (Socket socket = new Socket()) {
                 active = socket;
-                if (closed) {
+                boolean closedBeforeConnect = closed;
+                if (closedBeforeConnect) {
                     return;
                 }
                 socket.connect(new InetSocketAddress("127.0.0.1", PORT), 2000);
@@ -65,17 +66,22 @@ public final class SeatSubscription implements AutoCloseable {
                 while (!closed) {
                     String message = in.readUTF();
                     // 연결 확인에는 DB 조회 없이 응답하고 실제 변경 신호를 받았을 때만 다시 조회함
-                    if (PING.equals(message)) {
+                    boolean isPing = PING.equals(message);
+                    if (isPing) {
                         out.writeBoolean(true);
                         out.flush();
-                    } else if (CHANGED.equals(message)) {
-                        refresh();
                     } else {
-                        throw new IOException("알 수 없는 좌석 알림");
+                        boolean seatsChanged = CHANGED.equals(message);
+                        if (seatsChanged) {
+                            refresh();
+                        } else {
+                            throw new IOException("알 수 없는 좌석 알림");
+                        }
                     }
                 }
             } catch (IOException disconnected) {
-                if (closed) {
+                boolean closedDuringRead = closed;
+                if (closedDuringRead) {
                     return;
                 }
                 System.err.println("좌석 알림 재연결을 기다립니다.");
@@ -95,10 +101,12 @@ public final class SeatSubscription implements AutoCloseable {
     // 등록 직후에도 다시 읽어 최초 화면 조회와 구독 사이의 변경을 반영함
     private void refresh() throws IOException {
         SeatMapResult result = movies.getSeatMap(showtimeId);
-        if (closed) {
+        boolean closedDuringRefresh = closed;
+        if (closedDuringRefresh) {
             return;
         }
-        if (!result.success()) {
+        boolean refreshFailed = !result.success();
+        if (refreshFailed) {
             switch (result.errorCode()) {
                 case NETWORK_ERROR, REQUEST_TIMEOUT, SERVER_ERROR ->
                     throw new IOException("좌석 재조회 실패");
@@ -111,7 +119,8 @@ public final class SeatSubscription implements AutoCloseable {
 
     // 화면 처리를 기다리던 사이에 구독이 종료됐으면 이전 결과를 폐기함
     private void deliver(SeatMapResult result) {
-        if (!closed) {
+        boolean stillSubscribed = !closed;
+        if (stillSubscribed) {
             view.receive(this, result);
         }
     }
@@ -120,11 +129,13 @@ public final class SeatSubscription implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        if (worker != null) {
+        boolean workerStarted = worker != null;
+        if (workerStarted) {
             worker.interrupt();
         }
         Socket socket = active;
-        if (socket != null) {
+        boolean hasActiveSocket = socket != null;
+        if (hasActiveSocket) {
             try {
                 socket.close();
             } catch (IOException error) {
