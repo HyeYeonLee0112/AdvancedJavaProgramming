@@ -38,7 +38,7 @@ public final class AdminLoginPanel extends JPanel {
     private final JPasswordField passwordField = new JPasswordField(26);
 
     private final JButton loginButton = new JButton("로그인");
-    private final JButton backButton = new JButton("예매 화면으로");
+    private final JButton backButton = new JButton("홈 화면으로");
     private final JTextArea message = new JTextArea(2, 26);
 
     public AdminLoginPanel(
@@ -55,8 +55,8 @@ public final class AdminLoginPanel extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
 
         // 중앙 흰색 카드 컨테이너 (LoginPanel 우측 카드와 동일한 스타일)
-        JPanel cardPanel = new JPanel(new GridBagLayout());
-        UI.addPanel(cardPanel, 430);
+        JPanel cardPanel = UI.createCardPanel(20, 20, 20, 20);
+        cardPanel.setLayout(new GridBagLayout());
         cardPanel.setPreferredSize(new Dimension(500, 430));
         cardPanel.setMinimumSize(new Dimension(500, 430));
         cardPanel.setMaximumSize(new Dimension(500, 430));

@@ -579,12 +579,39 @@ public class ClientMain extends JFrame {
             showPage("ADMIN_AUTH");
         };
 
+        Runnable refreshAllMovieViews = () -> {
+            new SwingWorker<MovieListResult, Void>() {
+                @Override
+                protected MovieListResult doInBackground() {
+                    return movieClient.listMovies();
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        MovieListResult res = get();
+                        if (res.success()) {
+                            List<MovieSummary> latestMovies = res.movies();
+                            homePanel.updateMovies(latestMovies);
+                            moviePanel.updateMovies(latestMovies);
+                            singleMovieBookingPanel.updateMovies(latestMovies);
+                            quickBookingPanel.updateMovies(latestMovies);
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } catch (ExecutionException ignored) {
+                    }
+                }
+            }.execute();
+        };
+
         AdminManageMovies adminManageMovies = new AdminManageMovies(
                 adminClient,
                 () -> adminToken[0],
                 switchAdminTab,
                 logoutAdmin,
-                onAdminSessionInvalid
+                onAdminSessionInvalid,
+                refreshAllMovieViews
         );
         adminManageMoviesHolder[0] = adminManageMovies;
 

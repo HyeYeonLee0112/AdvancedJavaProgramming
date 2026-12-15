@@ -67,10 +67,10 @@ public final class SignUpPanel extends JPanel {
         add(title, BorderLayout.NORTH);
         
         // 좌측 현재 상영작 진회색 패널
-        JPanel leftPanel = new JPanel(new BorderLayout());
-        UI.addPanel(leftPanel, 100); // 100해도 비율있어서 ㄱㅊ
-        leftPanel.setBackground(new Color(24, 33, 49));
-        leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
+        JPanel leftPanel = UI.createCardPanel(20, 20, 20, 20);
+        leftPanel.setLayout(new BorderLayout());
+        leftPanel.setBackground(UI.COLOR_NAV_BG);
+        leftPanel.setPreferredSize(new Dimension(0, 0));
         
         // 좌측 상영작 이미지
         JLabel imageLabel = new JLabel();
@@ -91,8 +91,8 @@ public final class SignUpPanel extends JPanel {
         leftPanel.add(currentMovieText, BorderLayout.SOUTH);
         
         // 우측 회원가입 패널
-        JPanel rightPanel = new JPanel(new GridBagLayout());
-        UI.addPanel(rightPanel, 100);
+        JPanel rightPanel = UI.createCardPanel(20, 20, 20, 20);
+        rightPanel.setLayout(new GridBagLayout());
         rightPanel.setPreferredSize(new Dimension(0, 0));
         
         // -> 회원가입 패널 안에 정보 기입 칸들

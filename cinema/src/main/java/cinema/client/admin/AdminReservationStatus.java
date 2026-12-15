@@ -509,7 +509,7 @@ public final class AdminReservationStatus extends JPanel {
     }
 
     private JPanel createFilterCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new GridBagLayout());
 
         GridBagConstraints gbc = new GridBagConstraints();
@@ -615,7 +615,7 @@ public final class AdminReservationStatus extends JPanel {
     }
 
     private JPanel createStatusDetailCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
 
         // 1. 제목 및 선택 회차 서브텍스트

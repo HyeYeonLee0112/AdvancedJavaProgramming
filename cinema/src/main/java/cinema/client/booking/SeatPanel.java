@@ -340,13 +340,9 @@ public class SeatPanel extends JPanel {
     // =====================================================
 
     private JPanel createPeopleArea() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBackground(Color.WHITE);
-        panel.setPreferredSize(new Dimension(205, 0));
-        panel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(18, 16, 18, 16)
-        ));
+    	JPanel panel = UI.createCardPanel(18, 16, 18, 16);
+    	panel.setLayout(new BorderLayout());
+    	panel.setPreferredSize(new Dimension(205, 0));
 
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
@@ -715,13 +711,9 @@ public class SeatPanel extends JPanel {
     // =====================================================
 
     private JPanel createSelectionArea() {
-        JPanel panel = new JPanel(new BorderLayout(0, 14));
-        panel.setBackground(Color.WHITE);
-        panel.setPreferredSize(new Dimension(235, 0));
-        panel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(18, 16, 16, 16)
-        ));
+    	JPanel panel = UI.createCardPanel(18, 16, 16, 16);
+    	panel.setLayout(new BorderLayout(0, 14));
+    	panel.setPreferredSize(new Dimension(235, 0));
 
         JPanel content = new JPanel();
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));

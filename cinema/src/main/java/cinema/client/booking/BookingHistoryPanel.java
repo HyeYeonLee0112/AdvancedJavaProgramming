@@ -205,9 +205,8 @@ public class BookingHistoryPanel extends JPanel {
     // =====================================================
 
     private JPanel createTableCard() {
-        JPanel card = new JPanel(new BorderLayout());
-        card.setBackground(Color.WHITE);
-        card.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
+    	JPanel card = UI.createCardPanel(0, 0, 0, 0);
+    	card.setLayout(new BorderLayout());
 
         String[] columns = {"예매번호", "영화", "상영일", "시간", "인원", "상태"};
         tableModel = new DefaultTableModel(columns, 0) {
@@ -302,13 +301,9 @@ public class BookingHistoryPanel extends JPanel {
     }
 
     private JPanel createRightSummaryCard() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBackground(Color.WHITE);
-        panel.setPreferredSize(new Dimension(295, 0));
-        panel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(20, 20, 20, 20)
-        ));
+    	JPanel panel = UI.createCardPanel(20, 20, 20, 20);
+    	panel.setLayout(new BorderLayout());
+    	panel.setPreferredSize(new Dimension(295, 0));
 
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));

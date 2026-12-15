@@ -66,9 +66,9 @@ public final class LoginPanel extends JPanel {
         add(title, BorderLayout.NORTH);
         
         // 좌측 패널
-        JPanel leftPanel = new JPanel(new BorderLayout());
-        UI.addPanel(leftPanel, 100);
-        leftPanel.setBackground(new Color(24, 33, 49));
+        JPanel leftPanel = UI.createCardPanel(20, 20, 20, 20);
+        leftPanel.setLayout(new BorderLayout());
+        leftPanel.setBackground(UI.COLOR_NAV_BG);
         leftPanel.setPreferredSize(new Dimension(0, 0)); // 비율로 크기 조절
         
         // 상영작 이미지
@@ -90,8 +90,8 @@ public final class LoginPanel extends JPanel {
         leftPanel.add(currentMovieText, BorderLayout.SOUTH);
         
         // 우측 로그인 패널
-        JPanel rightPanel = new JPanel(new GridBagLayout());
-        UI.addPanel(rightPanel, 460);
+        JPanel rightPanel = UI.createCardPanel(20, 20, 20, 20);
+        rightPanel.setLayout(new GridBagLayout());
         rightPanel.setPreferredSize(new Dimension(0, 0));
         
         // -> 로그인 패널 안에 정보 기입 칸들

@@ -17,6 +17,9 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.border.LineBorder;
+import javax.swing.border.CompoundBorder;
+import javax.swing.border.EmptyBorder;
+
 
 
 public class UI {
@@ -207,4 +210,22 @@ public class UI {
         btn.setBorder(new LineBorder(COLOR_BORDER, 1, true));
         return btn;
     }
+    
+    public static JPanel createCardPanel() {
+        return createCardPanel(20, 22, 20, 22);
+    }
+
+    public static JPanel createCardPanel(int top, int left, int bottom, int right) {
+        JPanel panel = new JPanel();
+        panel.setBackground(Color.WHITE);
+        String hexBorder = String.format("#%02x%02x%02x",
+                COLOR_BORDER.getRed(), COLOR_BORDER.getGreen(), COLOR_BORDER.getBlue());
+        panel.putClientProperty("FlatLaf.style", "arc: 16; border: 1,1,1,1," + hexBorder);
+        panel.setBorder(new javax.swing.border.CompoundBorder(
+                panel.getBorder(),
+                new EmptyBorder(top, left, bottom, right)
+        ));
+        return panel;
+    }
+
 }
