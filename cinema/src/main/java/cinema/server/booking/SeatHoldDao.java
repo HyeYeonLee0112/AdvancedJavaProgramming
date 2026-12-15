@@ -91,6 +91,26 @@ final class SeatHoldDao {
         }
     }
 
+    // 확보를 저장한 DB의 시각으로 남은 시간을 계산해 서버 시간대가 달라도 같은 시점에 알리도록 함
+    static long remainingHoldMicros(Connection connection, long holdId) throws SQLException {
+        // 재요청도 최초에 저장한 만료 시각을 기준으로 남은 시간만 조회함
+        String sql = """
+                SELECT TIMESTAMPDIFF(MICROSECOND, CURRENT_TIMESTAMP(6), expires_at) AS remaining_micros
+                FROM seat_holds
+                WHERE hold_id = ?
+                """;
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, holdId);
+            try (var rows = statement.executeQuery()) {
+                boolean missingHold = !rows.next();
+                if (missingHold) {
+                    throw new SQLException("좌석 확보의 만료 시각을 찾을 수 없습니다.");
+                }
+                return rows.getLong("remaining_micros");
+            }
+        }
+    }
+
     // 서버가 이미 처리한 회원과 결제 시도 번호의 조합을 조회함
     static Hold findPreviousHold(Connection connection, long memberId, UUID attemptId)
             throws SQLException {

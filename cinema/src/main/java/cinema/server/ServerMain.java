@@ -24,6 +24,7 @@ import cinema.server.booking.QuoteRequestHandler;
 import cinema.server.booking.QuoteService;
 import cinema.server.booking.SeatHoldRequestHandler;
 import cinema.server.booking.SeatHoldService;
+import cinema.server.booking.SeatPushServer;
 import cinema.server.movie.MovieRequestHandler;
 import cinema.server.movie.MovieService;
 
@@ -69,9 +70,10 @@ public final class ServerMain {
         QuoteService quoteService = new QuoteService();
         MockPaymentService paymentService = new MockPaymentService();
 
-        // 좌석 확보와 예매는 로그인에 사용한 인증 서비스를 공유하고 예매에만 모의 결제를 연결함
-        SeatHoldService seatHoldService = new SeatHoldService(authService);
-        BookingService bookingService = new BookingService(authService, paymentService);
+        // 확보·해제·확정·취소를 같은 회차의 모든 창에 알리도록 구독 목록을 공유함
+        SeatPushServer push = new SeatPushServer();
+        SeatHoldService seatHoldService = new SeatHoldService(authService, push);
+        BookingService bookingService = new BookingService(authService, paymentService, push);
 
         // 요청 처리기는 생성자로 받은 서비스에 업무 처리를 맡김
         AuthRequestHandler authHandler = new AuthRequestHandler(authService);
@@ -85,10 +87,18 @@ public final class ServerMain {
         BookingRequestHandler bookingHandler = new BookingRequestHandler(bookingService);
 
         try (ServerSocket listener = new ServerSocket(PORT, CONNECTION_BACKLOG, loopback);
+             ServerSocket pushListener = push.start(loopback);
              ThreadPoolExecutor workers = new ThreadPoolExecutor(
                      WORKER_COUNT, WORKER_COUNT, 0, TimeUnit.SECONDS,
                      new ArrayBlockingQueue<>(WORK_QUEUE_CAPACITY))) {
+            // 서버가 재시작되면 이전에 확보된 좌석의 만료 알림도 다시 예약함
+            try {
+                push.restoreExpiries();
+            } catch (java.sql.SQLException | IllegalStateException error) {
+                System.err.println("기존 좌석 확보의 만료 알림을 복원하지 못했습니다.");
+            }
             System.out.println("영화 예매 서버 실행 중 · " + LOCAL_ADDRESS + ":" + PORT);
+            System.out.println("좌석 알림 서버 실행 중 · " + pushListener.getLocalPort());
 
             // 연결을 받는 스레드에 중단 요청이 있는지 반복을 시작할 때마다 확인함.
             while (!Thread.currentThread().isInterrupted()) {

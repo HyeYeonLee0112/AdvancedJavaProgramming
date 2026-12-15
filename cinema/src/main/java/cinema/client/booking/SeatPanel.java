@@ -3,6 +3,7 @@ package cinema.client.booking;
 import cinema.client.UI;
 import cinema.client.transport.BookingClient;
 import cinema.client.transport.MovieClient;
+import cinema.client.transport.SeatSubscription;
 import cinema.dto.booking.AudienceCounts;
 import cinema.dto.booking.ReleaseSeatHoldRequest;
 import cinema.dto.booking.SeatHoldErrorCode;
@@ -36,7 +37,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-public class SeatPanel extends JPanel {
+// 현재 회차의 좌석 변경만 화면에 반영하며 인원과 선택 가능한 좌석을 유지함
+public class SeatPanel extends JPanel implements SeatSubscription.View {
     private static final int MAX_PEOPLE = 6;
     private static final int BASE_PRICE = 12000;
     private static final char[] ROWS = {'A', 'B', 'C', 'D', 'E', 'F'};
@@ -112,7 +114,7 @@ public class SeatPanel extends JPanel {
     private final Set<String> occupiedSeats = new HashSet<>();
     private final Map<String, Long> seatIdByCode = new HashMap<>();
     private final Map<Long, String> seatCodeById = new HashMap<>();
-    private final Map<Long, Set<String>> bookedSeatsByShowtime = new HashMap<>();
+    private SeatSubscription subscription;
     private final List<String> selectedSeats = new ArrayList<>();
     private final Map<String, JToggleButton> seatButtonMap = new HashMap<>();
 
@@ -151,12 +153,18 @@ public class SeatPanel extends JPanel {
 
         createPanel();
         updateAllStates();
+        // 카드 전환과 뒤로 가기 모두 실제 표시 여부에 맞춰 구독을 열고 닫음
+        addHierarchyListener(this::handleVisibility);
     }
 
-    /**
-     * 회차 선택 화면(QuickBookingPanel / SingleMovieBookingPanel)에서 진입 시 호출
-     */
-    public void loadShowtime(MovieSummary movie, ShowtimeSummary showtime) {
+    // 회차 선택 화면에서 호출하며 첫 조회가 성공해야 좌석 화면으로 이동하도록 결과를 반환함
+    public boolean loadShowtime(MovieSummary movie, ShowtimeSummary showtime) {
+        stopSubscription();
+        boolean missingShowtime = showtime == null;
+        if (missingShowtime) {
+            currentShowtime = null;
+            return false;
+        }
         this.currentMovie = movie;
         this.currentShowtime = showtime;
 
@@ -169,39 +177,88 @@ public class SeatPanel extends JPanel {
         seatLimitWarningLabel.setText("");
 
         // 우측 영화/회차 기본 정보 반영
-        if (movie != null) {
+        boolean hasMovie = movie != null;
+        if (hasMovie) {
             sideTitleLabel.setText(movie.title());
             setScaledPoster(sidePosterLabel, movie.posterRef(), 64, 92);
-        } else if (showtime != null) {
+        } else {
             sideTitleLabel.setText(showtime.title());
             sidePosterLabel.setIcon(null);
         }
 
-        if (showtime != null) {
-            sideDateLabel.setText(showtime.startsAt().toLocalDate().format(DATE_FORMAT));
-            sideTimeHallLabel.setText(
-                    showtime.startsAt().format(TIME_FORMAT) + "  /  " + showtime.auditoriumName()
-            );
-            if (!loadSeatMap(showtime.showtimeId())) {
-                if (onBackToShowtimes != null) {
-                    onBackToShowtimes.run();
-                }
-                return;
+        sideDateLabel.setText(showtime.startsAt().toLocalDate().format(DATE_FORMAT));
+        sideTimeHallLabel.setText(
+                showtime.startsAt().format(TIME_FORMAT) + "  /  " + showtime.auditoriumName()
+        );
+        boolean initialLoadFailed = !loadSeatMap(showtime.showtimeId());
+        if (initialLoadFailed) {
+            currentShowtime = null;
+            boolean canReturnToShowtimes = onBackToShowtimes != null;
+            if (canReturnToShowtimes) {
+                onBackToShowtimes.run();
             }
+            return false;
         }
 
-        updateAllStates();
+        restartSubscription();
+        return true;
     }
 
-    /**
-     * TODO: 추후 팀원이 좌석 조회 API 구현 시 이 메서드 내부만 서버 호출로 교체
-     */
-    /**
-     * 서버에서 회차별 좌석 배치 및 점유 상태를 조회하여 좌석 버튼 상태에 반영
-     */
+    // 화면 표시 상태가 바뀔 때만 구독을 교체함
+    private void handleVisibility(java.awt.event.HierarchyEvent event) {
+        long mask = java.awt.event.HierarchyEvent.SHOWING_CHANGED;
+        boolean changed = (event.getChangeFlags() & mask) != 0;
+        if (changed) {
+            restartSubscription();
+        }
+    }
+
+    // 화면을 떠나거나 영화가 바뀌면 이전 연결을 닫음
+    private void stopSubscription() {
+        SeatSubscription previous = subscription;
+        subscription = null;
+        boolean hasPreviousSubscription = previous != null;
+        if (hasPreviousSubscription) {
+            previous.close();
+        }
+    }
+
+    // 현재 좌석 화면이 실제로 보일 때만 연결함
+    private void restartSubscription() {
+        stopSubscription();
+        boolean hiddenOrMissing = !isShowing() || currentShowtime == null;
+        if (hiddenOrMissing) {
+            return;
+        }
+        subscription = new SeatSubscription(currentShowtime.showtimeId(), movieClient, this);
+        subscription.start();
+    }
+
+    // 화면을 나갔다가 같은 회차에 돌아온 경우도 구독 객체로 구분함
+    @Override
+    public void receive(SeatSubscription source, SeatMapResult result) {
+        boolean outdated = source != subscription || !isShowing();
+        if (outdated) {
+            return;
+        }
+        boolean refreshFailed = !result.success();
+        if (refreshFailed) {
+            stopSubscription();
+            JOptionPane.showMessageDialog(this, toSeatMapErrorMessage(result.errorCode()));
+            boolean canReturnToShowtimes = onBackToShowtimes != null;
+            if (canReturnToShowtimes) {
+                onBackToShowtimes.run();
+            }
+            return;
+        }
+        applySeatMap(result);
+    }
+
+    // 첫 진입과 결제 충돌 복귀 시 기존 조회 방식으로 좌석표를 읽음
     private boolean loadSeatMap(long showtimeId) {
         SeatMapResult result = movieClient.getSeatMap(showtimeId);
-        if (!result.success()) {
+        boolean loadFailed = !result.success();
+        if (loadFailed) {
             JOptionPane.showMessageDialog(
                     this,
                     toSeatMapErrorMessage(result.errorCode()),
@@ -211,30 +268,49 @@ public class SeatPanel extends JPanel {
             return false;
         }
 
+        applySeatMap(result);
+        return true;
+    }
+
+    // 최신 좌석표에서 여전히 선택 가능한 좌석만 남기고 인원 수는 유지함
+    private void applySeatMap(SeatMapResult result) {
         occupiedSeats.clear();
         seatIdByCode.clear();
         seatCodeById.clear();
         for (SeatInfo seat : result.seats()) {
             seatIdByCode.put(seat.seatName(), seat.seatId());
             seatCodeById.put(seat.seatId(), seat.seatName());
-            if (!seat.available()) {
+            boolean occupied = !seat.available();
+            if (occupied) {
                 occupiedSeats.add(seat.seatName());
             }
         }
-        if (bookedSeatsByShowtime.containsKey(showtimeId)) {
-            occupiedSeats.addAll(bookedSeatsByShowtime.get(showtimeId));
-        }
 
+        // 점유되었거나 배치에서 사라진 좌석만 선택 목록에서 제외함
+        List<String> removed = new ArrayList<>();
+        for (String code : selectedSeats) {
+            boolean missing = !seatIdByCode.containsKey(code);
+            boolean unavailable = missing || occupiedSeats.contains(code);
+            if (unavailable) {
+                removed.add(code);
+            }
+        }
+        selectedSeats.removeAll(removed);
         for (Map.Entry<String, JToggleButton> entry : seatButtonMap.entrySet()) {
-            String seatCode = entry.getKey();
-            JToggleButton btn = entry.getValue();
-            boolean isOccupied = occupiedSeats.contains(seatCode);
-
-            btn.setSelected(false);
-            btn.setEnabled(!isOccupied);
-            styleSeatButton(btn, isOccupied, false);
+            String code = entry.getKey();
+            JToggleButton button = entry.getValue();
+            boolean busy = occupiedSeats.contains(code) || !seatIdByCode.containsKey(code);
+            boolean selected = selectedSeats.contains(code);
+            button.setEnabled(!busy);
+            button.setSelected(selected);
+            styleSeatButton(button, busy, selected);
         }
-        return true;
+        updateAllStates();
+        boolean selectionChanged = !removed.isEmpty();
+        if (selectionChanged) {
+            seatLimitWarningLabel.setText(String.join(", ", removed)
+                    + " 좌석을 선택할 수 없어 해제했습니다.");
+        }
     }
 
     private String toSeatMapErrorMessage(SeatMapErrorCode errorCode) {
@@ -1189,25 +1265,4 @@ public class SeatPanel extends JPanel {
         target.setIcon(new ImageIcon(scaled));
     }
 
-    public void markSeatsBooked(long showtimeId, List<String> seats) {
-        if (seats == null || seats.isEmpty()) {
-            return;
-        }
-        bookedSeatsByShowtime
-                .computeIfAbsent(showtimeId, k -> new HashSet<>())
-                .addAll(seats);
-    }
-
-    public void releaseBookedSeats(long showtimeId, List<String> seats) {
-        if (seats == null || seats.isEmpty()) {
-            return;
-        }
-        Set<String> set = bookedSeatsByShowtime.get(showtimeId);
-        if (set != null) {
-            set.removeAll(seats);
-        }
-        if (currentShowtime != null && currentShowtime.showtimeId() == showtimeId) {
-            loadSeatMap(showtimeId);
-        }
-    }
 }

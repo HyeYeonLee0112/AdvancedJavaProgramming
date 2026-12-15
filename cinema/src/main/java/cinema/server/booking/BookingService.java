@@ -34,9 +34,16 @@ public final class BookingService {
     private final AuthService authService;
     private final QuoteCalculator calculator = new QuoteCalculator();
     private final MockPaymentService payments;
+    private final SeatPushServer push;
 
     // 로그인 세션을 공유하는 인증 서비스와 결제 승인 여부를 판단할 서비스를 전달받음
     public BookingService(AuthService authService, MockPaymentService payments) {
+        this(authService, payments, new SeatPushServer());
+    }
+
+    // 확보와 취소가 같은 회차의 구독자에게 전달되도록 서버가 만든 알림 객체를 공유함
+    public BookingService(AuthService authService, MockPaymentService payments, SeatPushServer push) {
+        this.push = push;
         this.authService = authService;
         this.payments = payments;
     }
@@ -66,6 +73,10 @@ public final class BookingService {
 
             boolean confirmed = result.success();
             transaction.finish(confirmed);
+            // 임시 확보가 확정으로 바뀐 뒤에만 다른 고객에게 재조회를 요청함
+            if (confirmed) {
+                push.changed(request.showtimeId());
+            }
             return result;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("예매를 확정하지 못했습니다.");
@@ -290,6 +301,10 @@ public final class BookingService {
 
             boolean cancelled = result.success();
             transaction.finish(cancelled);
+            // 취소 요청은 예매번호만 전달하므로 저장된 예매에서 회차 번호를 확인함
+            if (cancelled) {
+                push.changed(result.booking().summary().showtimeId());
+            }
             return result;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("예매를 취소하지 못했습니다.");

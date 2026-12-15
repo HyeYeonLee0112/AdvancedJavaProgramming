@@ -21,9 +21,16 @@ public final class SeatHoldService {
     private static final int DEFAULT_HOLD_SECONDS = 300;
     private final AuthService authService;
     private final int holdSeconds;
+    private final SeatPushServer push;
 
     // 서버가 사용하는 인증 서비스와 좌석 확보 제한 시간을 설정함
     public SeatHoldService(AuthService authService) {
+        this(authService, new SeatPushServer());
+    }
+
+    // 예매 서비스와 같은 알림 객체를 사용해 확보와 해제도 동일한 구독자에게 전달함
+    public SeatHoldService(AuthService authService, SeatPushServer push) {
+        this.push = push;
         this.authService = authService;
         this.holdSeconds = configuredHoldSeconds();
     }
@@ -45,8 +52,16 @@ public final class SeatHoldService {
             Connection connection = transaction.connection();
             SeatHoldResult result = holdWithinTransaction(connection, memberId, request);
 
-            boolean held = result.success();
-            transaction.finish(held);
+            boolean holdFailed = !result.success();
+            if (holdFailed) {
+                transaction.finish(false);
+                return result;
+            }
+            // 같은 연결에서 DB 기준 대기 시간을 구하고 저장에 성공한 뒤에만 알림을 예약함
+            long remainingMicros = SeatHoldDao.remainingHoldMicros(connection, result.holdId());
+            transaction.finish(true);
+            push.changed(request.showtimeId());
+            push.notifyAtExpiry(request.showtimeId(), result.expiresAt(), remainingMicros);
             return result;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("좌석 임시 확보를 저장하지 못했습니다.");
@@ -123,6 +138,14 @@ public final class SeatHoldService {
         return SeatHoldResult.held(previous.holdId(), previous.expiresAt());
     }
 
+    // 공개 응답은 그대로 유지하고 해제한 회차 번호만 서버 내부에서 전달함
+    private record ReleaseOutcome(Optional<BookingErrorCode> error, Long changedId) {
+        // 실패한 요청은 알림 대상 회차를 비워 둠
+        static ReleaseOutcome failed(BookingErrorCode code) {
+            return new ReleaseOutcome(Optional.of(code), null);
+        }
+    }
+
     // 로그인한 회원의 확보를 해제하고 실패한 경우에만 오류를 반환함
     Optional<BookingErrorCode> releaseSeatHold(ReleaseSeatHoldRequest request) {
         boolean invalidRequest = request == null || request.holdId() <= 0;
@@ -138,12 +161,15 @@ public final class SeatHoldService {
         long memberId = member.orElseThrow();
         try (TransactionManager transaction = TransactionManager.begin()) {
             Connection connection = transaction.connection();
-            Optional<BookingErrorCode> errorCode = releaseWithinTransaction(connection, memberId, request.holdId());
-
-            // 좌석 해제는 오류 코드가 없는 경우에만 변경을 확정함
-            boolean released = errorCode.isEmpty();
+            ReleaseOutcome outcome = releaseWithinTransaction(connection, memberId, request.holdId());
+            boolean released = outcome.error().isEmpty();
             transaction.finish(released);
-            return errorCode;
+            // 이미 해제한 요청을 다시 받은 경우에는 알림을 중복 전송하지 않음
+            boolean seatsChanged = released && outcome.changedId() != null;
+            if (seatsChanged) {
+                push.changed(outcome.changedId());
+            }
+            return outcome.error();
         } catch (SQLException | IllegalStateException error) {
             System.err.println("좌석 임시 확보를 해제하지 못했습니다.");
             return Optional.of(BookingErrorCode.SERVER_ERROR);
@@ -151,37 +177,37 @@ public final class SeatHoldService {
     }
 
     // 확정과 같은 순서로 잠근 뒤 해당 확보의 임시 점유만 지우고 해제 시각을 기록함
-    private static Optional<BookingErrorCode> releaseWithinTransaction(
+    private static ReleaseOutcome releaseWithinTransaction(
             Connection connection, long memberId, long holdId
     ) throws SQLException {
         // 좌석 해제 전에 요청 회원과 확보 상태를 확인함
         boolean hasMember = SeatHoldDao.lockMember(connection, memberId);
         if (!hasMember) {
-            return Optional.of(BookingErrorCode.SESSION_EXPIRED);
+            return ReleaseOutcome.failed(BookingErrorCode.SESSION_EXPIRED);
         }
         // 회원 행을 잠근 상태에서 본인의 확보 기록을 읽고 잠글 회차 번호를 확인함
         Hold hold = SeatHoldDao.findOwnedHold(connection, memberId, holdId);
         boolean missing = hold == null;
         if (missing) {
-            return Optional.of(BookingErrorCode.HOLD_NOT_FOUND);
+            return ReleaseOutcome.failed(BookingErrorCode.HOLD_NOT_FOUND);
         }
         Screening screening = SeatHoldDao.lockScreening(connection, hold.showtimeId());
         boolean invalidHold = screening == null || hold.confirmed();
         if (invalidHold) {
-            return Optional.of(BookingErrorCode.HOLD_NOT_FOUND);
+            return ReleaseOutcome.failed(BookingErrorCode.HOLD_NOT_FOUND);
         }
         boolean alreadyReleased = hold.released();
         if (alreadyReleased) {
             // 이미 해제한 요청은 다시 변경하지 않고 성공으로 처리함
-            return Optional.empty();
+            return new ReleaseOutcome(Optional.empty(), null);
         }
 
         boolean expired = SeatHoldDao.markReleased(connection, holdId) == 0;
         if (expired) {
-            return Optional.of(BookingErrorCode.HOLD_EXPIRED);
+            return ReleaseOutcome.failed(BookingErrorCode.HOLD_EXPIRED);
         }
         SeatHoldDao.deleteHeldClaims(connection, hold.showtimeId(), holdId);
-        return Optional.empty();
+        return new ReleaseOutcome(Optional.empty(), hold.showtimeId());
     }
 
     // 환경 변수에서 양수 초 단위 제한을 읽고 설정이 없으면 5분을 사용함

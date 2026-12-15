@@ -5,6 +5,7 @@ import cinema.client.transport.BookingClient;
 import cinema.client.transport.SocketAdminClient;
 import cinema.client.transport.SocketAuthClient;
 import cinema.client.transport.SocketBookingClient;
+import cinema.client.transport.SeatSubscription;
 import cinema.client.transport.SocketMovieClient;
 import cinema.dto.admin.AdminErrorCode;
 import cinema.dto.admin.RegisterMovieRequest;
@@ -29,10 +30,12 @@ import cinema.dto.booking.SeatHoldResult;
 import cinema.dto.movie.MovieErrorCode;
 import cinema.dto.movie.SeatInfo;
 import cinema.dto.movie.SeatMapErrorCode;
+import cinema.dto.movie.SeatMapResult;
 import cinema.dto.movie.SeatStatus;
 import cinema.dto.movie.ShowtimeQuery;
 import cinema.dto.movie.TimeBand;
 import cinema.protocol.BookingProtocol;
+import cinema.protocol.SeatPushProtocol;
 import cinema.server.ServerMain;
 import cinema.server.admin.AdminMovieTimeCheck;
 import cinema.server.auth.AuthService;
@@ -55,12 +58,13 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 // 좌석 확보·결제, 예매 조회·취소와 영화 판매 기간을 실제 소켓과 MySQL에서 검사함
 // cinema_s7_test에 members.sql → member_roles.sql → movies.sql → movie_end_date.sql을 적용함
 // 이어서 showtimes.sql → seat_holds.sql → bookings.sql → screening_schedule.sql을 적용함
-// Eclipse 실행 설정에 CINEMA_DB_URL, CINEMA_DB_USER, CINEMA_DB_PASSWORD를 지정하고 5100 포트를 비워 둠
+// Eclipse 실행 설정에 CINEMA_DB_URL, CINEMA_DB_USER, CINEMA_DB_PASSWORD를 지정하고 5100·5101 포트를 비워 둠
 // DB 계정에 테스트 스키마의 읽기·쓰기 및 TRIGGER 권한이 있어야 함
 // 이 검사가 서버를 별도로 실행하며 테스트 회원과 상영관·회차는 확인용으로 테스트 DB에 남김
 public final class BookingSocketCheck {
@@ -83,8 +87,14 @@ public final class BookingSocketCheck {
     public static void main(String[] args) throws Exception {
         requireTestSchema();
         requireFreePort();
+        // JVM은 한국 시간으로 두고 MySQL 세션을 UTC와 한국 시간으로 각각 설정해 실행함
+        boolean expiryOnly = args.length == 1 && "--seat-expiry".equals(args[0]);
+        if (expiryOnly) {
+            checkSeatExpiry();
+            return;
+        }
         checkTransactionFailure();
-        Process server = startServer();
+        Process server = startServer(300);
         try {
             waitForServer(server);
             Fixture fixture = createFixture("S7");
@@ -107,13 +117,19 @@ public final class BookingSocketCheck {
             checkSalePeriod(createFixture("S13"));
             checkAdminSales();
             checkReplacedShowtime(createFixture("S14"));
+            checkSeatPush(createFixture("Push"));
         } finally {
-            server.destroy();
-            boolean stopped = server.waitFor(5, TimeUnit.SECONDS);
-            if (!stopped) {
-                server.destroyForcibly();
-                server.waitFor(5, TimeUnit.SECONDS);
-            }
+            stopServer(server);
+        }
+    }
+
+    // 만료 복원 검사에서 같은 포트를 다시 사용할 수 있도록 임시 서버 종료를 기다림
+    private static void stopServer(Process server) throws InterruptedException {
+        server.destroy();
+        boolean stillRunning = !server.waitFor(5, TimeUnit.SECONDS);
+        if (stillRunning) {
+            server.destroyForcibly();
+            check(server.waitFor(5, TimeUnit.SECONDS), "검사 서버 종료");
         }
     }
 
@@ -1051,22 +1067,113 @@ public final class BookingSocketCheck {
         }
     }
 
+    // 화면 대신 재조회 결과를 순서대로 받아 취소 후 실제 좌석이 다시 열리는지 검증함
+    private static final class SeatUpdates implements SeatSubscription.View {
+        private final LinkedBlockingQueue<SeatMapResult> results = new LinkedBlockingQueue<>();
+
+        // 화면 스레드에서 받은 결과는 보관하고 검사 스레드에서만 대기함
+        @Override
+        public void receive(SeatSubscription source, SeatMapResult result) {
+            results.add(result);
+        }
+
+        // 알림을 받은 즉시 재조회한 결과로 변경이 이미 DB에 반영됐는지 확인함
+        void expect(SeatStatus expected) throws InterruptedException {
+            var result = results.poll(8, TimeUnit.SECONDS);
+            check(result != null && result.success(), "좌석 알림 재조회 " + expected);
+            check(result.seats().getFirst().status() == expected, "A1 좌석 상태 " + expected);
+        }
+    }
+
+    // 고객 한 명의 결제 전후 변화를 다른 연결에서 새로고침 없이 확인함
+    private static void checkSeatPush(Fixture fixture) throws Exception {
+        long showtime = addShowtime(fixture, "22:30:00");
+        var seats = List.of(fixture.a1(), fixture.a2());
+        var buyer = fixture.first();
+        var updates = new SeatUpdates();
+        try (var subscription = new SeatSubscription(showtime, new SocketMovieClient(), updates)) {
+            subscription.start();
+            updates.expect(SeatStatus.AVAILABLE);
+            var first = hold(buyer, showtime, seats);
+            updates.expect(SeatStatus.HELD);
+            var release = new ReleaseSeatHoldRequest(buyer.sessionToken(), first.holdId());
+            check(CLIENT.releaseSeatHold(release).isEmpty(), "임시 확보 해제");
+            updates.expect(SeatStatus.AVAILABLE);
+
+            var second = hold(buyer, showtime, seats);
+            updates.expect(SeatStatus.HELD);
+            var request = booking(buyer, showtime, second.holdId(), seats,
+                    PaymentMethod.KAKAO_PAY, 21_600, UUID.randomUUID());
+            var result = CLIENT.createBooking(request);
+            check(result.success(), "좌석 알림 검증용 예매 확정");
+            updates.expect(SeatStatus.CONFIRMED);
+            String number = result.booking().summary().bookingNumber();
+            check(CLIENT.cancelBooking(buyer.sessionToken(), number).success(), "예매 취소");
+            updates.expect(SeatStatus.AVAILABLE);
+        }
+        System.out.println("PASS 좌석 구독, 확보·해제·확정·취소 후 자동 재조회");
+    }
+
+    // 짧은 확보를 두 번 만들어 일반 만료와 서버 재시작 후 복원된 만료를 각각 확인함
+    private static void checkSeatExpiry() throws Exception {
+        // 서버가 사용하는 MySQL 세션의 시간대를 검사 결과와 함께 기록함
+        String dbZone = readValue("SELECT @@session.time_zone", String.class);
+        System.out.println("JVM " + java.time.ZoneId.systemDefault() + " / MySQL " + dbZone);
+        long showtime;
+        Process first = startServer(5);
+        try {
+            waitForServer(first);
+            var fixture = createFixture("Expiry");
+            showtime = addShowtime(fixture, "19:00:00");
+            var seats = List.of(fixture.a1(), fixture.a2());
+            var updates = new SeatUpdates();
+            try (var subscription = new SeatSubscription(showtime, new SocketMovieClient(), updates)) {
+                subscription.start();
+                updates.expect(SeatStatus.AVAILABLE);
+                hold(fixture.first(), showtime, seats);
+                updates.expect(SeatStatus.HELD);
+                // 너무 이른 알림은 HELD를 다시 받고 늦거나 누락된 알림은 대기 제한으로 실패함
+                updates.expect(SeatStatus.AVAILABLE);
+                System.out.println("PASS 신규 확보의 DB 기준 자동 만료");
+            }
+            // 두 번째 확보가 남은 상태로 종료해 첫 서버의 대기작업에 의존하지 않도록 함
+            hold(fixture.second(), showtime, seats);
+        } finally {
+            stopServer(first);
+        }
+
+        Process restarted = startServer(5);
+        try {
+            waitForServer(restarted);
+            var updates = new SeatUpdates();
+            try (var subscription = new SeatSubscription(showtime, new SocketMovieClient(), updates)) {
+                subscription.start();
+                updates.expect(SeatStatus.HELD);
+                updates.expect(SeatStatus.AVAILABLE);
+                System.out.println("PASS 재시작 후 복원된 확보의 DB 기준 자동 만료");
+            }
+        } finally {
+            stopServer(restarted);
+        }
+    }
+
     // 실행 중인 서버를 건드리지 않도록 테스트 포트를 먼저 확인함
     private static void requireFreePort() throws IOException {
-        try (var probe = new ServerSocket()) {
+        try (var probe = new ServerSocket(); var pushProbe = new ServerSocket()) {
             probe.bind(SERVER);
+            pushProbe.bind(new InetSocketAddress(SERVER.getAddress(), SeatPushProtocol.PORT));
         } catch (IOException error) {
-            throw new IOException("5100 포트를 비운 뒤 검사를 다시 실행해 주세요.", error);
+            throw new IOException("5100·5101 포트를 비운 뒤 검사를 다시 실행해 주세요.", error);
         }
     }
 
     // 같은 클래스 경로와 테스트 DB 환경 변수로 기존 ServerMain을 실행함
-    private static Process startServer() throws IOException {
+    private static Process startServer(int holdSeconds) throws IOException {
         boolean windows = System.getProperty("os.name").startsWith("Windows");
         String executable = windows ? "java.exe" : "java";
         String java = Path.of(System.getProperty("java.home"), "bin", executable).toString();
         var process = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), ServerMain.class.getName());
-        process.environment().put("CINEMA_SEAT_HOLD_SECONDS", "300");
+        process.environment().put("CINEMA_SEAT_HOLD_SECONDS", Integer.toString(holdSeconds));
         return process.inheritIO().start();
     }
 
