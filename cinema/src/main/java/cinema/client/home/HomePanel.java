@@ -63,7 +63,7 @@ import cinema.dto.movie.TimeBand;
 
 public class HomePanel extends JPanel {
 	private final List<MovieSummary> heroMovies = new ArrayList<>();
-    private final java.util.Map<Long, String> synopsisCache = new java.util.HashMap<>();
+    private final java.util.Map<Long, MovieDetail> heroDetails = new java.util.concurrent.ConcurrentHashMap<>();
     private int currentHeroIndex = 0;
     private Timer heroSlideTimer;
     
@@ -168,15 +168,14 @@ public class HomePanel extends JPanel {
         heroBanner.getDetailButton().addActionListener(e -> {
             if (!heroMovies.isEmpty()) {
                 MovieSummary current = heroMovies.get(currentHeroIndex % heroMovies.size());
-                String synopsis = synopsisCache.getOrDefault(current.movieId(), "");
-                if (synopsis.isEmpty() && detailFetcher != null) {
-                    MovieDetail detail = detailFetcher.apply(current);
-                    if (detail != null && detail.synopsis() != null) {
-                        synopsis = detail.synopsis();
-                        synopsisCache.put(current.movieId(), synopsis);
+                MovieDetail detail = heroDetails.get(current.movieId());
+                if (detail == null && detailFetcher != null) {
+                    detail = detailFetcher.apply(current);
+                    if (detail != null) {
+                        heroDetails.put(current.movieId(), detail);
                     }
                 }
-                showHeroDetailDialog(current, synopsis);
+                showHeroDetailDialog(current, heroSynopsis(detail));
             }
         });
 
@@ -191,16 +190,16 @@ public class HomePanel extends JPanel {
         return heroBanner;
     }
 
-    private void preloadHeroSynopses() {
+    private void preloadHeroDetails() {
         if (detailFetcher == null) return;
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() {
                 for (MovieSummary m : heroMovies) {
-                    if (!synopsisCache.containsKey(m.movieId())) {
+                    if (!heroDetails.containsKey(m.movieId())) {
                         MovieDetail detail = detailFetcher.apply(m);
-                        if (detail != null && detail.synopsis() != null) {
-                            synopsisCache.put(m.movieId(), detail.synopsis());
+                        if (detail != null) {
+                            heroDetails.put(m.movieId(), detail);
                         }
                     }
                 }
@@ -217,6 +216,28 @@ public class HomePanel extends JPanel {
         }.execute();
     }
 
+    private String heroSynopsis(MovieDetail detail) {
+        return detail == null || detail.synopsis() == null ? "" : detail.synopsis();
+    }
+
+    // 서버가 지정한 배경을 우선하고, 기존 DB에는 포스터와 이름이 같은 가로 이미지를 연결함
+    private String heroImagePath(MovieSummary movie, MovieDetail detail) {
+        String backdrop = detail == null ? null : detail.backdropRef();
+        if (backdrop != null && !backdrop.isBlank() && getClass().getResource(backdrop) != null) {
+            return backdrop;
+        }
+        String poster = movie.posterRef();
+        if (poster == null || !poster.startsWith("/movies/")) {
+            return null;
+        }
+        int extension = poster.lastIndexOf('.');
+        if (extension <= poster.lastIndexOf('/')) {
+            return null;
+        }
+        String path = poster.substring(0, extension) + "-hero.jpg";
+        return getClass().getResource(path) == null ? null : path;
+    }
+
     private void applyHeroMovie(int index) {
         if (heroMovies.isEmpty()) return;
         currentHeroIndex = index;
@@ -226,20 +247,15 @@ public class HomePanel extends JPanel {
                 ? ("전체".equals(movie.rating()) ? "전체 관람가" : movie.rating())
                 : movie.rating() + " 관람가";
         String runtimeText = movie.runtimeMinutes() + "분";
-        String synopsisText = synopsisCache.getOrDefault(movie.movieId(), "");
-
-        // 듄만 전용 hero 이미지 사용, 나머지는 null 전달 시 우측 2/3 영역에 제목 텍스트 표시
-        String heroImagePath = (movie.title() != null && movie.title().contains("듄"))
-                ? "/movies/dune-hero.jpg"
-                : null;
+        MovieDetail detail = heroDetails.get(movie.movieId());
 
         heroBanner.updateBannerData(
                 movie.title(),
                 ratingText,
                 movie.genre(),
                 runtimeText,
-                synopsisText,
-                heroImagePath
+                heroSynopsis(detail),
+                heroImagePath(movie, detail)
         );
     }
 
@@ -715,7 +731,7 @@ public class HomePanel extends JPanel {
         if (updatedMovies != null) {
             this.movies.addAll(updatedMovies);
         }
-        this.synopsisCache.clear();
+        this.heroDetails.clear();
 
         // 1. 빠른예매 영화 콤보박스 갱신
         if (quickMovieCombo != null) {
@@ -751,7 +767,7 @@ public class HomePanel extends JPanel {
         }
 
         if (!heroMovies.isEmpty()) {
-            preloadHeroSynopses();
+            preloadHeroDetails();
             applyHeroMovie(0);
             if (heroMovies.size() > 1 && heroSlideTimer != null && !heroSlideTimer.isRunning()) {
                 heroSlideTimer.start();

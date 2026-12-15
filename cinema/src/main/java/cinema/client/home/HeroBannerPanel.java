@@ -23,6 +23,7 @@ import java.awt.FontMetrics;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import cinema.client.UI;
@@ -40,6 +41,8 @@ public class HeroBannerPanel extends JPanel {
 
     private BufferedImage backdropImage;
     private BufferedImage prevBackdropImage;
+    private float focusY = 0.5f;
+    private float prevFocusY;
     private String prevMovieTitle;
     private float fadeAlpha = 1.0f;
     private Timer fadeTimer;
@@ -119,8 +122,9 @@ public class HeroBannerPanel extends JPanel {
     
  // API 데이터를 받아 화면을 갱신하는 메서드
     public void updateBannerData(String title, String age, String genre, String time, String synopsis, String imageUrl) {
-        this.prevBackdropImage = this.backdropImage;
-        this.prevMovieTitle = this.movieTitle;
+        boolean sameBackdrop = java.util.Objects.equals(backdropUrl, imageUrl)
+                && java.util.Objects.equals(movieTitle, title);
+        String previousTitle = this.movieTitle;
 
         this.movieTitle = title;
         this.ageRating = age;
@@ -133,13 +137,14 @@ public class HeroBannerPanel extends JPanel {
         metaLabel.setText(formatMetaText());
         synopsisLabel.setText(formatSynopsisHtml(this.synopsis));
 
+        // 상세 조회가 끝나도 같은 배너를 다시 읽거나 전환하지 않음
+        if (sameBackdrop) return;
+        this.prevMovieTitle = previousTitle;
         if (imageUrl != null && !imageUrl.isEmpty()) {
             loadImage(imageUrl);
         } else {
-            this.backdropImage = null;
+            showBackdrop(imageUrl, null);
         }
-
-        startFadeAnimation();
     }
 
     private void startFadeAnimation() {
@@ -171,32 +176,49 @@ public class HeroBannerPanel extends JPanel {
         return "<html><div style='width:" + SYNOPSIS_MAX_WIDTH + "px;'>" + safe + "</div></html>";
     }
 
+    // 가로로 긴 배너에서도 주요 인물이 보이도록 원본 높이 기준으로 중심을 지정함
+    private float backdropFocus(String path) {
+        if (path == null) return 0.5f;
+        return switch (path) {
+            case "/movies/interstellar-hero.jpg", "/movies/soul-hero.jpg" -> 0.25f;
+            case "/movies/lalaland-hero.jpg" -> 0.36f;
+            case "/movies/parasite-hero.jpg", "/movies/extreme-job-hero.jpg",
+                 "/movies/train-to-busan-hero.jpg", "/movies/your-name-hero.jpg",
+                 "/movies/final-interview-hero.jpg", "/movies/coco-hero.jpg" -> 0.31f;
+            case "/movies/inception-hero.jpg" -> 0.32f;
+            case "/movies/fall2-hero.jpg" -> 0.45f;
+            default -> 0.5f;
+        };
+    }
+
     private void loadImage(String resourcePath) {
-        if (resourcePath == null || resourcePath.isEmpty()) {
-            this.backdropImage = null;
-            return;
-        }
-
         new Thread(() -> {
-            try {
-                URL imageUrl = getClass().getResource(resourcePath);
-                if (imageUrl == null) {
-                    System.out.println("이미지를 찾을 수 없습니다: " + resourcePath);
-                    this.backdropImage = null;
-                    repaint();
-                    return;
-                }
-
-                BufferedImage img = ImageIO.read(imageUrl);
-                this.backdropImage = img;
-                repaint();
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+            BufferedImage image = readBackdrop(resourcePath);
+            SwingUtilities.invokeLater(() -> showBackdrop(resourcePath, image));
         }).start();
     }
 
-    private void drawRightBackdrop(Graphics2D g2, BufferedImage img, String fallbackTitle, int oneThirdX, int imageAreaWidth, int h) {
+    private BufferedImage readBackdrop(String path) {
+        URL url = getClass().getResource(path);
+        try {
+            return url == null ? null : ImageIO.read(url);
+        } catch (java.io.IOException e) {
+            System.err.println("추천 상영작 배경을 읽지 못했습니다. " + path);
+            return null;
+        }
+    }
+
+    // 늦게 도착한 이전 영화의 이미지가 현재 배너를 덮지 않도록 확인함
+    private void showBackdrop(String path, BufferedImage image) {
+        if (!java.util.Objects.equals(path, backdropUrl)) return;
+        prevBackdropImage = backdropImage;
+        prevFocusY = focusY;
+        focusY = backdropFocus(path);
+        backdropImage = image;
+        startFadeAnimation();
+    }
+
+    private void drawRightBackdrop(Graphics2D g2, BufferedImage img, String fallbackTitle, float focus, int oneThirdX, int imageAreaWidth, int h) {
         if (img != null) {
             double imgAspect = (double) img.getWidth() / img.getHeight();
             double areaAspect = (double) imageAreaWidth / h;
@@ -211,7 +233,7 @@ public class HeroBannerPanel extends JPanel {
                 drawW = imageAreaWidth;
                 drawH = (int) (imageAreaWidth / imgAspect);
                 drawX = oneThirdX;
-                drawY = (h - drawH) / 2;
+                drawY = Math.max(h - drawH, Math.min(0, Math.round(h / 2f - drawH * focus)));
             }
             g2.drawImage(img, drawX, drawY, drawW, drawH, null);
         } else {
@@ -248,12 +270,12 @@ public class HeroBannerPanel extends JPanel {
 
         // 1. 우측 2/3 영역 그리기 (페이드 전환 지원)
         if (fadeAlpha < 1.0f) {
-            drawRightBackdrop(g2, prevBackdropImage, prevMovieTitle, oneThirdX, imageAreaWidth, h);
+            drawRightBackdrop(g2, prevBackdropImage, prevMovieTitle, prevFocusY, oneThirdX, imageAreaWidth, h);
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, fadeAlpha));
-            drawRightBackdrop(g2, backdropImage, movieTitle, oneThirdX, imageAreaWidth, h);
+            drawRightBackdrop(g2, backdropImage, movieTitle, focusY, oneThirdX, imageAreaWidth, h);
             g2.setComposite(AlphaComposite.SrcOver);
         } else {
-            drawRightBackdrop(g2, backdropImage, movieTitle, oneThirdX, imageAreaWidth, h);
+            drawRightBackdrop(g2, backdropImage, movieTitle, focusY, oneThirdX, imageAreaWidth, h);
         }
 
         // 2. 좌측 1/3 영역 단색 채우기 (COLOR_NAV_BG)
