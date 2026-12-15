@@ -440,7 +440,7 @@ public class BookingHistoryPanel extends JPanel {
         selectedSeatsLabel.setText(seatsText.isEmpty() ? "-" : seatsText);
 
         boolean isCancelled = item.status() == BookingStatus.CANCELLED;
-        selectedPaymentLabel.setText(isCancelled ? "상태: 취소 완료" : "상태: 예매 완료 (상세 보기에서 결제정보 확인)");
+        selectedPaymentLabel.setText(isCancelled ? "상태: 취소 완료" : "상태: 예매 완료");
 
         detailButton.setEnabled(!isRequestInFlight);
         if (isCancelled || isRequestInFlight) {

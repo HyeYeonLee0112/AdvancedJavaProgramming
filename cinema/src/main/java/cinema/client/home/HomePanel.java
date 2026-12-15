@@ -421,9 +421,7 @@ public class HomePanel extends JPanel {
         currentColumns = columns;
         cardsGrid.removeAll();
 
-        List<MovieSummary> topMovies = movies.stream()
-                .limit(10)
-                .collect(Collectors.toList());
+        List<MovieSummary> topMovies = new ArrayList<>(movies);
 
         if (columns == 5) {
             cardsGrid.setLayout(new GridLayout(0, 5, 14, 14));
