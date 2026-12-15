@@ -354,7 +354,7 @@ public final class AdminStatistics extends JPanel {
     }
 
     private JPanel createOverallStatsCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new BorderLayout(0, 14));
 
         JLabel header = new JLabel("전체 통계");
@@ -410,7 +410,7 @@ public final class AdminStatistics extends JPanel {
     }
 
     private JPanel createMovieStatsCard() {
-        JPanel card = createWhiteCardPanel();
+        JPanel card = UI.createCardPanel();
         card.setLayout(new BorderLayout(0, 14));
 
         JLabel header = new JLabel("영화별 통계");

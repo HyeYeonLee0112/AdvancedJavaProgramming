@@ -113,12 +113,8 @@ public class QuickBookingPanel extends JPanel {
         panel.setOpaque(false);
 
         // 패널 1: 상영일 및 시간대
-        JPanel filterPanel = new JPanel(new BorderLayout());
-        filterPanel.setBackground(Color.WHITE);
-        filterPanel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(16, 18, 16, 18)
-        ));
+        JPanel filterPanel = UI.createCardPanel(16, 18, 16, 18);
+        filterPanel.setLayout(new BorderLayout());
 
         JPanel filterContainer = new JPanel(
                 new FlowLayout(FlowLayout.LEFT, 16, 0)
@@ -269,16 +265,9 @@ public class QuickBookingPanel extends JPanel {
     // =====================================================
 
     private JPanel createSelectionArea() {
-        JPanel panel = new JPanel(new BorderLayout(0, 14));
-
-        panel.setBackground(Color.WHITE);
-
-        panel.setPreferredSize(new Dimension(220, 0));
-
-        panel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(16, 14, 14, 14)
-        ));
+    	JPanel panel = UI.createCardPanel(16, 14, 14, 14);
+    	panel.setLayout(new BorderLayout(0, 14));
+    	panel.setPreferredSize(new Dimension(220, 0));
 
         JPanel content = new JPanel();
         content.setOpaque(false);
@@ -520,13 +509,8 @@ public class QuickBookingPanel extends JPanel {
         MovieSummary movie = movieMap.get(first.movieId());
 
         // 영화 카드
-        JPanel card = new JPanel(new BorderLayout(14, 0));
-        card.setBackground(Color.WHITE);
-
-        card.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(12, 14, 12, 14)
-        ));
+        JPanel card = UI.createCardPanel(12, 14, 12, 14);
+        card.setLayout(new BorderLayout(14, 0));
 
         // 왼쪽: 영화 포스터
         JLabel poster = new JLabel();
@@ -899,5 +883,17 @@ public class QuickBookingPanel extends JPanel {
         }
 
         loadShowtimes(targetDate);
+    }
+    
+    public void updateMovies(List<MovieSummary> updatedMovies) {
+        this.movies.clear();
+        this.movieMap.clear();
+        if (updatedMovies != null) {
+            this.movies.addAll(updatedMovies);
+            for (MovieSummary movie : this.movies) {
+                this.movieMap.put(movie.movieId(), movie);
+            }
+        }
+        loadShowtimes(selectedDate != null ? selectedDate : LocalDate.now(CINEMA_ZONE));
     }
 }

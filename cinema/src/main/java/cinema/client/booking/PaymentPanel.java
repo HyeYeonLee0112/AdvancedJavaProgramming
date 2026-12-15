@@ -316,14 +316,9 @@ public class PaymentPanel extends JPanel {
     // =====================================================
 
     private JPanel createBookingInfoCard() {
-        JPanel card = new JPanel();
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBackground(Color.WHITE);
-        card.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(18, 22, 18, 22)
-        ));
+    	JPanel card = UI.createCardPanel(18, 22, 18, 22);
+    	card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+    	card.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel title = new JLabel("예매 정보");
         title.setFont(UI.FONT_SUBTITLE);
@@ -385,14 +380,9 @@ public class PaymentPanel extends JPanel {
     // =====================================================
 
     private JPanel createPaymentMethodCard() {
-        JPanel card = new JPanel();
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBackground(Color.WHITE);
-        card.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(18, 22, 18, 22)
-        ));
+    	JPanel card = UI.createCardPanel(18, 22, 18, 22);
+    	card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+    	card.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
@@ -538,13 +528,9 @@ public class PaymentPanel extends JPanel {
     // =====================================================
 
     private JPanel createRightSummaryCard() {
-        JPanel panel = new JPanel(new BorderLayout(0, 12));
-        panel.setBackground(Color.WHITE);
-        panel.setPreferredSize(new Dimension(310, 0));
-        panel.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(20, 20, 20, 20)
-        ));
+    	JPanel panel = UI.createCardPanel(20, 20, 20, 20);
+    	panel.setLayout(new BorderLayout(0, 12));
+    	panel.setPreferredSize(new Dimension(310, 0));
 
         // 상단: 결제 금액 내역
         JPanel top = new JPanel();

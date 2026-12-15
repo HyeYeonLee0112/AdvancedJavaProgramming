@@ -254,15 +254,9 @@ public class BookingCompletePanel extends JPanel {
     }
 
     private JPanel createCompleteCard() {
-        JPanel card = new JPanel();
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setOpaque(true);
-        card.setBackground(Color.WHITE);
-        card.setPreferredSize(new Dimension(560, 565));
-        card.setBorder(new CompoundBorder(
-                new LineBorder(UI.COLOR_BORDER, 1, true),
-                new EmptyBorder(18, 28, 18, 28)
-        ));
+    	JPanel card = UI.createCardPanel(18, 28, 18, 28);
+    	card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+    	card.setPreferredSize(new Dimension(560, 565));
 
         // 1. 최상단 예매번호 행
         JPanel bookingNoRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));

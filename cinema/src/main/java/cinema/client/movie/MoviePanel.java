@@ -96,7 +96,7 @@ public class MoviePanel extends JPanel {
         applyFilterAndSort();
     }
 
-    // API 연동용 생성자
+ // API 연동용 생성자
     public MoviePanel(List<MovieSummary> movies,
                       Function<MovieSummary, MovieDetail> detailFetcher,
                       Consumer<MovieItem> onBookMovie) {
@@ -104,9 +104,15 @@ public class MoviePanel extends JPanel {
         this.detailFetcher = detailFetcher;
         this.onBookMovie = onBookMovie;
 
+        initUI();
+        updateMovies(movies);
+    }
+
+    /** 관리자 모드 등에서 영화 목록이 변경되었을 때 목록·장르 필터·추천상영작 정렬을 즉시 갱신함 */
+    public void updateMovies(List<MovieSummary> movies) {
+        this.allMovies.clear();
         if (movies != null) {
             int order = 0;
-
             for (MovieSummary movie : movies) {
                 this.allMovies.add(new MovieItem(
                         order++,
@@ -127,9 +133,36 @@ public class MoviePanel extends JPanel {
                 ));
             }
         }
-
-        initUI();
+        rebuildGenreComboOptions();
         applyFilterAndSort();
+    }
+
+    private void rebuildGenreComboOptions() {
+        if (genreCombo == null) {
+            return;
+        }
+        String previousSelection = (String) genreCombo.getSelectedItem();
+
+        java.util.LinkedHashSet<String> genres = new java.util.LinkedHashSet<>();
+        genres.add("전체 장르");
+        for (String baseGenre : List.of("SF", "스릴러", "뮤지컬", "미스터리", "애니메이션")) {
+            genres.add(baseGenre);
+        }
+        for (MovieItem m : allMovies) {
+            if (m.genre != null && !m.genre.isBlank()) {
+                genres.add(m.genre.strip());
+            }
+        }
+
+        // 리스너 중복 발동 방지를 위해 모델만 교체
+        DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>(genres.toArray(new String[0]));
+        genreCombo.setModel(model);
+
+        if (previousSelection != null && genres.contains(previousSelection)) {
+            genreCombo.setSelectedItem(previousSelection);
+        } else {
+            genreCombo.setSelectedIndex(0);
+        }
     }
 
     private void initDummyMovies() {
@@ -318,6 +351,8 @@ public class MoviePanel extends JPanel {
         bar.add(rightControls, BorderLayout.EAST);
         return bar;
     }
+    
+    
 
     private JPanel createSortBar() {
         JPanel bar = new JPanel(new BorderLayout());
@@ -355,6 +390,23 @@ public class MoviePanel extends JPanel {
         sortCombo.setSelectedItem("기본순");
         applyFilterAndSort();
     }
+    
+    private boolean matchesRatingFilter(String movieRating, String selectedFilter) {
+        if (selectedFilter == null || "전체 등급".equals(selectedFilter)) {
+            return true;
+        }
+        if (movieRating == null) {
+            return false;
+        }
+        String r = movieRating.strip();
+        return switch (selectedFilter) {
+            case "전체" -> r.startsWith("전체");
+            case "12세" -> r.startsWith("12세");
+            case "15세" -> r.startsWith("15세");
+            case "청불" -> r.contains("청불") || r.contains("청소년");
+            default -> r.equals(selectedFilter);
+        };
+    }
 
     private void applyFilterAndSort() {
         String rawQuery = searchField.getText().trim();
@@ -364,13 +416,17 @@ public class MoviePanel extends JPanel {
         String selectedSort = (String) sortCombo.getSelectedItem();
 
         List<MovieItem> filtered = allMovies.stream()
-                .filter(m -> query.isEmpty() || m.title.toLowerCase().contains(query))
-                .filter(m -> selectedGenre == null || "전체 장르".equals(selectedGenre) || m.genre.equals(selectedGenre))
-                .filter(m -> selectedRating == null || "전체 등급".equals(selectedRating) || m.rating.equals(selectedRating))
+                .filter(m -> query.isEmpty()
+                        || (m.title != null && m.title.toLowerCase().contains(query))
+                        || (m.englishTitle != null && m.englishTitle.toLowerCase().contains(query))
+                        || (m.genre != null && m.genre.toLowerCase().contains(query)))
+                .filter(m -> selectedGenre == null || "전체 장르".equals(selectedGenre)
+                        || (m.genre != null && m.genre.strip().equals(selectedGenre)))
+                .filter(m -> matchesRatingFilter(m.rating, selectedRating))
                 .collect(Collectors.toList());
 
         if ("개봉일순".equals(selectedSort)) {
-            filtered.sort(Comparator.comparing((MovieItem m) -> m.releaseDate).reversed()
+            filtered.sort(Comparator.comparing((MovieItem m) -> m.releaseDate, Comparator.nullsLast(Comparator.reverseOrder()))
                     .thenComparingInt(m -> m.defaultOrder));
         } else if ("누적관객순".equals(selectedSort)) {
             filtered.sort(Comparator.comparingLong((MovieItem m) -> m.audienceCount).reversed()
