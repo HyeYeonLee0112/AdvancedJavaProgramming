@@ -52,13 +52,16 @@ public final class SeatHoldService {
             Connection connection = transaction.connection();
             SeatHoldResult result = holdWithinTransaction(connection, memberId, request);
 
-            boolean held = result.success();
-            transaction.finish(held);
-            // 확보 직후에는 점유를 알리고 결제하지 않고 떠난 경우를 위해 만료 알림도 예약함
-            if (held) {
-                push.changed(request.showtimeId());
-                push.notifyAtExpiry(request.showtimeId(), result.expiresAt());
+            boolean holdFailed = !result.success();
+            if (holdFailed) {
+                transaction.finish(false);
+                return result;
             }
+            // 같은 연결에서 DB 기준 대기 시간을 구하고 저장에 성공한 뒤에만 알림을 예약함
+            long remainingMicros = SeatHoldDao.remainingHoldMicros(connection, result.holdId());
+            transaction.finish(true);
+            push.changed(request.showtimeId());
+            push.notifyAtExpiry(request.showtimeId(), result.expiresAt(), remainingMicros);
             return result;
         } catch (SQLException | IllegalStateException error) {
             System.err.println("좌석 임시 확보를 저장하지 못했습니다.");

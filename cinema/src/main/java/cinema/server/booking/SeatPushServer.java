@@ -3,9 +3,7 @@ package cinema.server.booking;
 import cinema.protocol.SeatPushProtocol;
 import cinema.server.db.DbConnection;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -111,20 +109,18 @@ public final class SeatPushServer {
     }
 
     // 고객이 모두 퇴장해도 만료 전에 다른 고객이 입장할 수 있어 예약을 유지함
-    public void notifyAtExpiry(long showtimeId, LocalDateTime expiresAt) {
+    void notifyAtExpiry(long showtimeId, LocalDateTime expiresAt, long remainingMicros) {
         Expiry expiry = new Expiry(showtimeId, expiresAt);
         boolean firstSchedule = pendingExpiries.add(expiry);
         if (firstSchedule) {
-            Thread.startVirtualThread(() -> waitForExpiry(expiry));
+            Thread.startVirtualThread(() -> waitForExpiry(expiry, remainingMicros));
         }
     }
 
-    // 만료 직후 DB 시각이 초 경계를 넘도록 잠시 기다리고 실제 점유 상태는 재조회로 확인함
-    private void waitForExpiry(Expiry expiry) {
+    // DB가 계산한 시간만큼 기다린 뒤 좌석 재조회를 요청함. 이미 만료됐다면 즉시 전송함
+    private void waitForExpiry(Expiry expiry, long remainingMicros) {
         try {
-            LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
-            long delay = Duration.between(now, expiry.expiresAt()).toMillis();
-            Thread.sleep(Math.max(0L, delay) + 250L);
+            TimeUnit.MICROSECONDS.sleep(Math.max(0L, remainingMicros));
             changed(expiry.showtimeId());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -137,16 +133,18 @@ public final class SeatPushServer {
     public void restoreExpiries() throws SQLException {
         // 회차와 만료 시각이 같은 좌석을 묶어서 조회함
         String sql = """
-                SELECT DISTINCT screening_id, expires_at
+                SELECT DISTINCT screening_id, expires_at,
+                       TIMESTAMPDIFF(MICROSECOND, CURRENT_TIMESTAMP(6), expires_at) AS remaining_micros
                 FROM seat_claims
                 WHERE claim_state = 'HELD'
-                  AND expires_at > CURRENT_TIMESTAMP
+                  AND expires_at > CURRENT_TIMESTAMP(6)
                 """;
         try (var db = DbConnection.open();
              var statement = db.prepareStatement(sql);
              var rows = statement.executeQuery()) {
             while (rows.next()) {
-                notifyAtExpiry(rows.getLong(1), rows.getObject(2, LocalDateTime.class));
+                notifyAtExpiry(rows.getLong("screening_id"), rows.getObject("expires_at", LocalDateTime.class),
+                        rows.getLong("remaining_micros"));
             }
         }
     }
