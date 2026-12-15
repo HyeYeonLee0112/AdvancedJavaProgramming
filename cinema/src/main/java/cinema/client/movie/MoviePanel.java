@@ -291,13 +291,9 @@ public class MoviePanel extends JPanel {
     }
 
     private JPanel createSearchBar() {
-        RoundedPanel bar = new RoundedPanel(14, Color.WHITE);
-        bar.setBorder(BorderFactory.createCompoundBorder(
-                new LineBorder(COLOR_BORDER, 1, true),
-                new EmptyBorder(16, 20, 16, 20)
-        ));
-        bar.setLayout(new BorderLayout(16, 0));
-        bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 76));
+    	JPanel bar = UI.createCardPanel(16, 20, 16, 20);
+    	bar.setLayout(new BorderLayout(16, 0));
+    	bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 76));
 
         searchField = new JTextField(PLACEHOLDER_SEARCH);
         searchField.setFont(new Font("맑은 고딕", Font.PLAIN, 14));
@@ -489,10 +485,9 @@ public class MoviePanel extends JPanel {
     }
 
     public JPanel createMovieCard(MovieItem movie, String currentSort) {
-        RoundedPanel card = new RoundedPanel(12, Color.WHITE);
-        card.setLayout(new BorderLayout());
-        card.setMinimumSize(new Dimension(0, 0));
-        card.setBorder(new LineBorder(UI.COLOR_BORDER, 1, true));
+    	RoundedPanel card = new RoundedPanel(12, Color.WHITE, UI.COLOR_BORDER);
+    	card.setLayout(new BorderLayout());
+    	card.setMinimumSize(new Dimension(0, 0));
 
         ImageIcon posterIcon = loadPosterIcon(movie.posterPath);
         JPanel posterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)) {
@@ -776,10 +771,16 @@ public class MoviePanel extends JPanel {
     static class RoundedPanel extends JPanel {
         private final int radius;
         private final Color bgColor;
+        private final Color borderColor;
 
         public RoundedPanel(int radius, Color bgColor) {
+            this(radius, bgColor, null);
+        }
+
+        public RoundedPanel(int radius, Color bgColor, Color borderColor) {
             this.radius = radius;
             this.bgColor = bgColor;
+            this.borderColor = borderColor;
             setOpaque(false);
         }
 
@@ -791,6 +792,19 @@ public class MoviePanel extends JPanel {
             g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), radius, radius));
             g2.dispose();
             super.paintComponent(g);
+        }
+
+        @Override
+        protected void paintBorder(Graphics g) {
+            if (borderColor == null) {
+                super.paintBorder(g);
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(borderColor);
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
+            g2.dispose();
         }
     }
     
