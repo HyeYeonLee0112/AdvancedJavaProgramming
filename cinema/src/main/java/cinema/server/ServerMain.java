@@ -70,9 +70,9 @@ public final class ServerMain {
         QuoteService quoteService = new QuoteService();
         MockPaymentService paymentService = new MockPaymentService();
 
-        // 예매 확정·취소를 같은 회차의 모든 창에 알리도록 구독 목록을 공유함
+        // 확보·해제·확정·취소를 같은 회차의 모든 창에 알리도록 구독 목록을 공유함
         SeatPushServer push = new SeatPushServer();
-        SeatHoldService seatHoldService = new SeatHoldService(authService);
+        SeatHoldService seatHoldService = new SeatHoldService(authService, push);
         BookingService bookingService = new BookingService(authService, paymentService, push);
 
         // 요청 처리기는 생성자로 받은 서비스에 업무 처리를 맡김
@@ -91,6 +91,12 @@ public final class ServerMain {
              ThreadPoolExecutor workers = new ThreadPoolExecutor(
                      WORKER_COUNT, WORKER_COUNT, 0, TimeUnit.SECONDS,
                      new ArrayBlockingQueue<>(WORK_QUEUE_CAPACITY))) {
+            // 서버가 재시작되면 이전에 확보된 좌석의 만료 알림도 다시 예약함
+            try {
+                push.restoreExpiries();
+            } catch (java.sql.SQLException | IllegalStateException error) {
+                System.err.println("기존 좌석 확보의 만료 알림을 복원하지 못했습니다.");
+            }
             System.out.println("영화 예매 서버 실행 중 · " + LOCAL_ADDRESS + ":" + PORT);
             System.out.println("좌석 알림 서버 실행 중 · " + pushListener.getLocalPort());
 
