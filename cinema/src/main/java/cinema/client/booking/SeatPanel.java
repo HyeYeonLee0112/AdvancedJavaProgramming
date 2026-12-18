@@ -5,6 +5,7 @@ import cinema.client.transport.BookingClient;
 import cinema.client.transport.MovieClient;
 import cinema.client.transport.SeatSubscription;
 import cinema.dto.booking.AudienceCounts;
+import cinema.dto.booking.PriceQuote;
 import cinema.dto.booking.ReleaseSeatHoldRequest;
 import cinema.dto.booking.SeatHoldErrorCode;
 import cinema.dto.booking.SeatHoldRequest;
@@ -40,7 +41,6 @@ import java.util.function.Consumer;
 // 현재 회차의 좌석 변경만 화면에 반영하며 인원과 선택 가능한 좌석을 유지함
 public class SeatPanel extends JPanel implements SeatSubscription.View {
     private static final int MAX_PEOPLE = 6;
-    private static final int BASE_PRICE = 12000;
     private static final char[] ROWS = {'A', 'B', 'C', 'D', 'E', 'F'};
     private static final int COLS = 8;
     
@@ -1131,41 +1131,19 @@ public class SeatPanel extends JPanel implements SeatSubscription.View {
 
     private record PriceSummary(int finalPrice, int discountAmount, String discountNote) {}
 
+    // 서버와 동일한 요금 규칙으로 좌석 화면과 다음 단계에 전달할 예상 금액을 계산함
     private PriceSummary calculatePrice() {
-        int totalPeople = getTotalPeople();
-        if (totalPeople == 0) {
+        if (currentShowtime == null || getTotalPeople() == 0) {
             return new PriceSummary(0, 0, "");
         }
 
-        int rawTotal = totalPeople * BASE_PRICE;
-
-        // 유형별 기본 할인 (청소년 -2,000원, 경로 -4,000원, 우대 -6,000원)
-        int typeDiscount = (youthCount * 2000) + (seniorCount * 4000) + (preferentialCount * 6000);
-
-        // 시간대 할인 (조조 06~10시 미만 또는 심야 23시 이후 10% 추가 할인)
-        int timeDiscount = 0;
-        String timeTag = "";
-        if (currentShowtime != null) {
-            int hour = currentShowtime.startsAt().getHour();
-            if (hour >= 6 && hour < 10) {
-                timeDiscount = (int) ((rawTotal - typeDiscount) * 0.1);
-                timeTag = "조조 할인";
-            } else if (hour >= 23 || hour < 6) {
-                timeDiscount = (int) ((rawTotal - typeDiscount) * 0.1);
-                timeTag = "심야 할인";
-            }
-        }
-
-        int totalDiscount = typeDiscount + timeDiscount;
-        int finalPrice = Math.max(0, rawTotal - totalDiscount);
-
+        AudienceCounts audience = new AudienceCounts(adultCount, youthCount, seniorCount, preferentialCount);
+        PriceQuote quote = PriceQuote.calculate(audience, currentShowtime.startsAt());
         String note = "";
-        if (totalDiscount > 0) {
-            String prefix = !timeTag.isEmpty() ? timeTag : "대상 할인";
-            note = String.format("%s %,d원 적용", prefix, totalDiscount);
+        if (quote.discountAmount() > 0) {
+            note = String.format("심야 할인 %,d원 적용", quote.discountAmount());
         }
-
-        return new PriceSummary(finalPrice, totalDiscount, note);
+        return new PriceSummary(quote.totalAmount(), quote.discountAmount(), note);
     }
 
     private SeatSelectionResult buildResult() {
